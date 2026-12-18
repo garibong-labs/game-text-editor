@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,"><title>문구 편집기</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<header>
+  <div class="logo"><svg viewBox="0 0 24 24" width="25" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V4h14v4M11 4v15m-4 0h6M15 19l1-4 5-5 2 2-5 5z"/></svg></div>
+  <div class="brand"><strong>문구 편집기</strong><span id="project"></span></div>
+  <div class="progress"><div><b>검토 진행률</b><span id="count"></span></div><progress id="progress" value="0"></progress></div>
+  <button id="undo" disabled>모두 되돌리기</button><button class="primary" id="save" disabled>변경 확인 · 0</button>
+</header>
+<main>
+  <aside>
+    <div class="navigation">
+      <label class="search"><svg viewBox="0 0 24 24" width="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input type="search" id="search" placeholder="문구 또는 키 검색" aria-label="문구 또는 키 검색"></label>
+      <div class="switch"><button id="byScene" aria-pressed="true">화면별</button><button id="byText" aria-pressed="false">전체 문구</button></div>
+      <select id="filter" aria-label="검토 상태" hidden>
+        <option value="all">전체</option><option value="pending">미검토</option><option value="done">검토 완료</option>
+        <option value="changed">수정함</option><option value="unused">미사용 추정</option><option value="warning">경고</option>
+      </select>
+    </div>
+    <nav id="list" aria-label="화면 및 문구"></nav>
+  </aside>
+  <section class="center">
+    <div class="bar">
+      <select id="size" aria-label="화면 크기"><option>390 × 844</option><option>375 × 667</option><option>320 × 568</option><option>430 × 932</option></select>
+      <div class="switch"><button id="edit" aria-pressed="true">편집</button><button id="play" aria-pressed="false">▶ 플레이</button></div>
+    </div>
+    <div id="stage">
+      <div id="loading" role="status">게임 화면을 준비하고 있어요…</div>
+      <iframe title="게임 미리보기" style="visibility:hidden"></iframe>
+    </div>
+    <div class="caption" id="caption"></div>
+  </section>
+  <section class="inspector">
+    <div class="form">
+      <div class="row"><h1>문구 편집</h1><span id="status"></span></div>
+      <code id="key"></code>
+      <div class="row"><label for="value">한국어</label><button class="link" id="restore">원문 복원</button></div>
+      <textarea id="value" rows="3" disabled spellcheck="false"></textarea>
+      <div id="warning" role="alert"></div>
+      <div id="params"></div>
+      <div id="output"></div>
+      <h3>영어 원문</h3><p id="english" lang="en"></p>
+      <div class="review"><label><input id="check" type="checkbox"> 검토 완료</label><button id="next" class="link">다음 미검토 →</button></div>
+      <h3 id="usageTitle">사용 화면</h3><div id="places"></div>
+    </div>
+    <div class="drawing"><h2>이 화면의 문구 <span id="total"></span></h2><div id="visible"></div></div>
+  </section>
+</main>
+<dialog>
+  <div class="row"><h1 id="dialogTitle">변경 내용</h1><button id="close" aria-label="닫기">✕</button></div>
+  <div id="diff"></div>
+  <p id="message" role="alert"></p>
+  <footer><button id="cancel">취소</button><button id="confirm" class="primary">파일에 저장</button></footer>
+</dialog>
+<div id="notice" hidden role="status"></div>
+<script type="module" src="./editor.js"></script>
+</body></html>

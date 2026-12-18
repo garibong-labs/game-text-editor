@@ -1,0 +1,18 @@
+export function variables(value) {
+  return value.match(/\{\w+\}/g)?.sort() ?? [];
+}
+
+export function problem(value, original) {
+  if (typeof value !== 'string' || !value.trim()) return '문구를 입력하세요.';
+  if (/[{}]/.test(value.replace(/\{\w+\}/g, '')) ||
+      variables(value).join() !== variables(original).join()) {
+    return '변수와 중괄호를 확인하세요. ' + variables(original).join(' ');
+  }
+  return '';
+}
+
+export function missingGlyphs(value, fonts) {
+  if (!fonts) return '';
+  return [...new Set(value)].filter(c => !/\s/.test(c) &&
+    !fonts.primary.includes(c) && (/[가-힣]/.test(c) || !fonts.fallback.includes(c))).join('');
+}

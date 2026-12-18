@@ -1,0 +1,14 @@
+{
+  "title": "A Night of Stars",
+  "region": "Northern sky",
+  "intro": "Connect the stars to wake the sleeping fox.",
+  "start": "Find the constellation",
+  "progress": "Stars connected: {count}",
+  "instruction": "Tap the stars in order, starting with the lowest number.",
+  "tryAgain": "Look for star {next} next.",
+  "done": "The little fox is awake!",
+  "discover": "Tonight’s constellation",
+  "replay": "Draw again",
+  "star": "Star {number}",
+  "goodnight": "The little fox will watch over the night sky."
+}

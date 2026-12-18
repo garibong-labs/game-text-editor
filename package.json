@@ -1,0 +1,27 @@
+{
+  "name": "game-text-editor",
+  "version": "0.1.0",
+  "description": "A local visual text editor for DOM-based web games with live scene previews and catalog validation.",
+  "type": "module",
+  "license": "MIT",
+  "repository": "github:garibong-labs/game-text-editor",
+  "files": ["src"],
+  "bin": { "game-text-editor": "./src/cli.mjs" },
+  "exports": {
+    "./server": "./src/server.mjs",
+    "./preview": "./src/preview.ts",
+    "./validation": "./src/validation.mjs"
+  },
+  "engines": { "node": ">=22.12" },
+  "scripts": {
+    "demo": "node src/cli.mjs examples/constellation/game-text-editor.config.mjs",
+    "test": "tsc --noEmit && node --test tests/*.test.mjs",
+    "test:browser": "node tests/browser.mjs"
+  },
+  "peerDependencies": { "vite": "^7.0.0" },
+  "devDependencies": {
+    "@playwright/test": "1.64.1",
+    "typescript": "5.9.3",
+    "vite": "7.3.7"
+  }
+}

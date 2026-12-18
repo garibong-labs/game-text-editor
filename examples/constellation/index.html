@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Constellation</title>
+  <link rel="stylesheet" href="./night.css">
+</head>
+<body>
+  <div class="sky" aria-hidden="true"></div>
+  <div class="moon" aria-hidden="true"></div>
+  <main>
+    <header><small></small><h1></h1></header>
+    <section>
+      <svg viewBox="0 0 320 300" fill="none" aria-hidden="true">
+        <path d="M36 44L126 90H194L284 44L260 176L160 252L60 176Z" fill="#90bbff10" stroke="#e1edff66" stroke-dasharray="3 7"/>
+        <g id="fox">
+          <path d="M36 44L126 90H194L284 44L260 176L160 252L60 176Z" fill="#ffbb62"/>
+          <path d="M36 44L126 90L60 176ZM284 44L194 90L260 176Z" fill="#e67852"/>
+          <path d="M60 176Q105 132 160 211Q215 132 260 176L160 252Z" fill="#fff4cf"/>
+          <path d="M101 150L122 158M219 150L198 158" stroke="#351d42" stroke-width="9" stroke-linecap="round"/>
+          <path d="M143 205Q160 196 177 205Q160 236 143 205Z" fill="#351d42"/>
+        </g>
+        <polyline id="trace" stroke="#ffe49e" stroke-width="3" stroke-linejoin="round"/>
+      </svg>
+      <div id="stars"></div>
+    </section>
+    <footer><p aria-live="polite"></p><button id="action"></button></footer>
+  </main>
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>
