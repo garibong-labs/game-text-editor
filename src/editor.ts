@@ -319,10 +319,8 @@ function launch(preview: Preview, snapshot: Snapshot) {
       button('confirm').textContent = '파일에 저장';
     }
   };
-  select('size').onchange = () => {
-    sizeFrame();
-    if (!playing) requestAnimationFrame(() => inspect(false, true));
-  };
+  select('size').onchange = sizeFrame;
+  preview.resized = () => { if (!playing) redraw(true); };
   open(scene, key || undefined);
 }
 

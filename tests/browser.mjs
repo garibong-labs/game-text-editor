@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { appendFile, cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -21,12 +21,22 @@ try {
     assert.match(file.path, /^(src\/|LICENSE$|README.md$|package.json$)/);
   }
   await cp('examples/constellation', cwd, { recursive: true, filter: src => path.basename(src) !== 'node_modules' });
+  await appendFile(path.join(cwd, 'main.ts'), `
+    window.addEventListener('resize', () => {
+      draw();
+      document.body.dataset.width = String(innerWidth);
+    });
+  `);
   await writeFile(path.join(cwd, 'package.json'), '{"private":true,"type":"module"}');
   const manifest = JSON.parse(await readFile('package.json', 'utf8'));
   await run('npm', ['install', '--no-audit', '--no-fund', '--ignore-scripts',
     './' + archive.filename, 'vite@' + manifest.devDependencies.vite], { cwd });
+  await run(process.execPath, [path.resolve('node_modules/typescript/bin/tsc'), '--noEmit', '--strict',
+    '--exactOptionalPropertyTypes', '--skipLibCheck', '--target', 'ES2022', '--module', 'ESNext',
+    '--moduleResolution', 'Bundler', '--types', 'vite/client', 'main.ts'], { cwd });
   await cp('tests/cached-renderer.html', path.join(cwd, 'cached-renderer.html'));
   await cp('tests/layered-renderer.html', path.join(cwd, 'layered-renderer.html'));
+  await cp('tests/body-renderer.html', path.join(cwd, 'body-renderer.html'));
   const before = JSON.parse(await catalog('ko'));
   const reference = await catalog('en');
   child = spawn('node_modules/.bin/game-text-editor', [], {
@@ -47,6 +57,9 @@ try {
   await page.click('[data-scene=play]');
   const input = page.locator('#value');
   const seventh = preview.locator('#stars button').nth(6);
+  await page.selectOption('#size', '320 × 568');
+  await expect(preview.locator('body')).toHaveAttribute('data-width', '320');
+  await expect(seventh).toHaveAttribute('data-game-text-editor-key', 'star');
   await seventh.click();
   await expect(input).toHaveValue(before.star);
   await input.fill('Star {number}');
@@ -74,9 +87,15 @@ try {
   await page.fill('#search', 'intro');
   await page.click('#list [data-key=intro]');
   await page.click('#play');
+  await page.selectOption('#size', '375 × 667');
+  await expect(preview.locator('body')).toHaveAttribute('data-width', '375');
   await preview.locator('#action').click();
   for (let star = 1; star <= 7; star++) await preview.locator('#stars button').nth(star-1).click();
   await page.click('#edit');
+  await expect(preview.locator('h1')).toHaveText(before.done);
+  await page.selectOption('#size', '430 × 932');
+  await expect(preview.locator('body')).toHaveAttribute('data-width', '430');
+  await expect(preview.locator('h1')).toHaveAttribute('data-game-text-editor-key', 'done');
   await expect(preview.locator('h1')).toHaveText(before.done);
   await page.goto(base + '/cached-renderer.html');
   await page.waitForFunction(() => window.preview);
@@ -119,6 +138,28 @@ try {
     keys: ['action', 'back', 'direct', 'field', 'front', 'notes', 'screen', 'suffix'],
     actionCount: 1,
   });
+  const mobile = await browser.newPage({ hasTouch: true });
+  mobile.on('pageerror', error => errors.push(error.message));
+  await mobile.goto(base + '/body-renderer.html');
+  await mobile.waitForFunction(() => window.preview);
+  const action = mobile.locator('button');
+  await action.hover();
+  await expect(mobile.locator('.copy-outline.hover')).toBeVisible();
+  await action.tap();
+  await mobile.keyboard.press('Space');
+  const canScroll = await action.evaluate(node =>
+    node.dispatchEvent(new TouchEvent('touchmove', { bubbles: true, cancelable: true })));
+  assert.equal(canScroll, true);
+  assert.deepEqual(await mobile.evaluate(() => window.actions), []);
+  assert.equal(await mobile.evaluate(() => window.picked), 'action');
+  await expect(mobile.locator('.copy-outline.selected')).toBeVisible();
+  await expect(mobile.locator('[property="og:title"]')).toHaveAttribute('content', 'Card');
+  await expect(mobile.locator('[name=other]')).toHaveAttribute('content', 'Unindexed');
+  assert.deepEqual(await mobile.evaluate(() => window.preview.scenes[0].keys.sort()), ['action', 'title']);
+  await mobile.evaluate(() => window.preview.play());
+  await action.tap();
+  await mobile.keyboard.press('Space');
+  assert.deepEqual(await mobile.evaluate(() => window.actions), ['touchstart', 'touchend', 'keydown', 'keyup']);
   assert.deepEqual(errors, []);
   console.log('Installed package, CLI, scene editing, draft recovery, save and gameplay passed.');
 } finally {

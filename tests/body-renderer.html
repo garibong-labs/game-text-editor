@@ -1,0 +1,34 @@
+<!doctype html>
+<meta property="og:title">
+<meta name="other">
+<body>
+  <script type="module">
+    import { connectPreview } from 'game-text-editor/preview';
+
+    const translator = {};
+    const catalog = { title: 'Card', other: 'Unindexed', action: 'Start' };
+    const t = key => translator.mark?.(key, catalog[key], {}) ?? catalog[key];
+    window.actions = [];
+    for (const type of ['touchstart', 'touchmove', 'touchend', 'keydown', 'keyup']) {
+      document.addEventListener(type, () => window.actions.push(type), true);
+    }
+    window.preview = connectPreview({
+      id: 'body', name: 'Body', translator, catalog,
+      scenes: [{ id: 'home', group: 'Game', label: 'Home' }],
+      freeze() {},
+      draw() {
+        document.querySelector('[property="og:title"]').content = t('title');
+        document.querySelector('[name=other]').content = t('other');
+        const button = document.createElement('button');
+        button.textContent = t('action');
+        document.body.replaceChildren(button);
+        return 'button, meta[property="og:title"]';
+      },
+    });
+    window.preview.show({}, 'home');
+    window.preview.pick = key => {
+      window.picked = key;
+      window.preview.highlight(key);
+    };
+  </script>
+</body>

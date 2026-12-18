@@ -4,6 +4,7 @@
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "strict": true,
+    "exactOptionalPropertyTypes": true,
     "allowJs": true,
     "skipLibCheck": true,
     "types": ["vite/client"]

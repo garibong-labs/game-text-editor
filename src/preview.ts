@@ -39,9 +39,9 @@ function trace(adapter: Adapter, scene?: string, indexing = false) {
   adapter.translator.mark = marker;
   let scope: string;
   try { scope = adapter.draw(scene, indexing); }
-  finally { adapter.translator.mark = undefined; }
-  const elements = document.querySelectorAll('body, body *, head title, head meta[name="description"]');
-  for (const element of elements) {
+  finally { delete adapter.translator.mark; }
+  // Restore tokens everywhere. Only the adapter's scope controls inclusion in the index.
+  for (const element of document.querySelectorAll('*')) {
     const include = element.closest(scope);
     const control = element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement ? element : null;
     const originalDefault = control?.defaultValue;
@@ -59,8 +59,9 @@ function trace(adapter: Adapter, scene?: string, indexing = false) {
         if (!include) continue;
         const range = node ? document.createRange() : undefined;
         if (range) ranges.push([range, start, result.length]);
-        targets.push({ ...usage, element, range, attribute });
-        for (const child of usage.nested) targets.push({ ...child, element, range, attribute });
+        const location = { element, ...(range && { range }), ...(attribute !== undefined && { attribute }) };
+        targets.push({ ...usage, ...location });
+        for (const child of usage.nested) targets.push({ ...child, ...location });
         element.setAttribute(keyAttribute, [element.getAttribute(keyAttribute), usage.key].filter(Boolean).join(' '));
       }
       result += source.slice(last);
@@ -137,7 +138,6 @@ export function connectPreview(adapter: Adapter) {
     const node = document.createElement('div');
     node.className = 'copy-outline ' + name;
     node.hidden = true;
-    document.body.append(node);
     return node;
   }
   const selected = outline('selected'), hover = outline('hover');
@@ -153,6 +153,11 @@ export function connectPreview(adapter: Adapter) {
   const scenes = adapter.scenes.map(scene => ({
     ...scene, keys: [...new Set(trace(adapter, scene.id, true).map(t => t.key))],
   }));
+  function attachOutlines() {
+    // Some renderers replace all children of body on every draw.
+    for (const box of [selected, hover]) if (!box.isConnected) document.body.append(box);
+  }
+  attachOutlines();
   function drawBox(box: HTMLElement, target?: Target) {
     const rect = target?.range?.getBoundingClientRect() ?? target?.element.getBoundingClientRect();
     box.hidden = playing || !rect?.width;
@@ -163,7 +168,8 @@ export function connectPreview(adapter: Adapter) {
   function hit(event: MouseEvent) {
     const { clientX: x, clientY: y } = event;
     const contains = (r: DOMRect) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
-    const owner = (event.target as Element).closest(`[${keyAttribute}]`);
+    if (!(event.target instanceof Element)) return;
+    const owner = event.target.closest(`[${keyAttribute}]`);
     if (!owner) return;
     // The browser already resolved stacking and pointer events. Only use geometry
     // to distinguish multiple translation runs on the element that was hit.
@@ -172,15 +178,20 @@ export function connectPreview(adapter: Adapter) {
       ?? candidates[0];
   }
   const refresh = () => { drawBox(selected, current); hover.hidden = true; };
-  window.addEventListener('resize', refresh);
+  window.addEventListener('resize', () => {
+    // Let synchronous game resize handlers finish replacing nodes before retracing.
+    if (!playing) requestAnimationFrame(() => { if (!playing) bridge.resized(); });
+  });
   window.addEventListener('scroll', refresh, true);
   document.addEventListener('mousemove', e => { if (!playing) drawBox(hover, hit(e)); });
   document.addEventListener('mouseleave', () => { hover.hidden = true; });
-  for (const event of ['pointerdown', 'pointerup', 'click', 'keydown']) {
-    document.addEventListener(event, e => {
+  for (const event of ['pointerdown', 'pointerup', 'click', 'keydown', 'keypress', 'keyup',
+    'touchstart', 'touchmove', 'touchend', 'touchcancel']) {
+    window.addEventListener(event, e => {
       if (playing) return;
       e.stopImmediatePropagation();
-      if (event !== 'keydown') e.preventDefault();
+      // Stop game listeners without cancelling the browser's touch or keyboard scrolling.
+      if (event === 'pointerdown' || event === 'pointerup' || event === 'click') e.preventDefault();
       if (event === 'pointerdown') {
         const target = hit(e as PointerEvent);
         if (target) { current = target; bridge.pick(target.key); }
@@ -188,7 +199,7 @@ export function connectPreview(adapter: Adapter) {
     }, true);
   }
   const bridge = {
-    id: adapter.id, name: adapter.name, scenes, pick: (_key: string) => {},
+    id: adapter.id, name: adapter.name, scenes, pick: (_key: string) => {}, resized: refresh,
     show(values: Record<string, string>, scene?: string): Usage[] {
       freeze(true);
       Object.assign(adapter.catalog, values);
@@ -198,6 +209,7 @@ export function connectPreview(adapter: Adapter) {
       const sameField = (target: Target) => prior && target.key === prior.key && target.attribute === prior.attribute;
       const occurrence = prior ? targets.filter(sameField).indexOf(prior) : -1;
       targets = trace(adapter, scene);
+      attachOutlines();
       current = occurrence >= 0 ? targets.filter(sameField)[occurrence] : undefined;
       restoreScroll?.();
       return targets;
