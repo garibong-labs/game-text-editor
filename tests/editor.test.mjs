@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdtemp, writeFile, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { catalogStore } from '../src/server.mjs';
@@ -28,4 +29,56 @@ test('saving rejects unknown keys, stale revisions, invalid copy and failed font
     await assert.rejects(save({a:'a{x}'}), /외부/);
     assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), { a: 'b{x}', b: 'b' });
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('a competing edit during font staging aborts all replacements and removes temporary files', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'editor-conflict-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const file = path.join(root, 'ko.json');
+  const font = path.join(root, 'font');
+  const external = JSON.stringify({ a: 'a', b: 'external' });
+  await writeFile(file, JSON.stringify({ a: 'a', b: 'b' }));
+  await writeFile(font, 'old');
+  // writeFile consumes the iterable only once the font temp file is open.
+  async function* stagedFont() {
+    await writeFile(file, external);
+    yield 'new';
+  }
+  const store = catalogStore({ file, reference: file,
+    fonts: () => ({ primary: 'ab', fallback: '' }),
+    prepare: () => new Map([[font, stagedFont()]]),
+  });
+  const { revision } = await store.read();
+  await assert.rejects(store.save({ revision, changes: { a: '가' } }), /외부/);
+  assert.equal(await readFile(file, 'utf8'), external);
+  assert.equal(await readFile(font, 'utf8'), 'old');
+  assert.deepEqual((await readdir(root)).sort(), ['font', 'ko.json']);
+});
+
+test('a failed font metadata refresh still returns the committed revision for the next save', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'editor-refresh-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const file = path.join(root, 'ko.json');
+  const font = path.join(root, 'font');
+  await writeFile(file, '{"a":"a"}');
+  await writeFile(font, 'a');
+  let failRefresh = true;
+  const store = catalogStore({ file, reference: file,
+    fonts: async () => {
+      const primary = await readFile(font, 'utf8');
+      if (primary === 'a가' && failRefresh) throw Error('metadata unavailable');
+      return { primary, fallback: '' };
+    },
+    prepare: () => new Map([[font, 'a가']]),
+  });
+  const { revision } = await store.read();
+  const saved = await store.save({ revision, changes: { a: '가' } });
+  assert.equal(saved.rebuilt, true);
+  assert.ok(saved.warning);
+  assert.deepEqual(saved.values, { a: '가' });
+  assert.equal(saved.revision, createHash('sha256').update(await readFile(file)).digest('hex'));
+  failRefresh = false;
+  const next = await store.save({ revision: saved.revision, changes: { a: '가가' } });
+  assert.equal(next.values.a, '가가');
+  assert.equal(next.rebuilt, false);
 });

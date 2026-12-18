@@ -2,7 +2,7 @@ import type { Preview, Usage } from './preview';
 import { problem, missingGlyphs, variables } from './validation.mjs';
 
 type Catalog = Record<string, string>;
-type Snapshot = { values: Catalog; reference: Catalog; revision: string; fonts?: {primary: string; fallback: string}; rebuilt?: boolean };
+type Snapshot = { values: Catalog; reference: Catalog; revision: string; fonts?: {primary: string; fallback: string}; rebuilt?: boolean; warning?: string };
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const button = (id: string) => el<HTMLButtonElement>(id);
 const select = (id: string) => el<HTMLSelectElement>(id);
@@ -302,6 +302,10 @@ function launch(preview: Preview, snapshot: Snapshot) {
       snapshot = await catalog({ revision: snapshot.revision, changes: changes() });
       dialog.close();
       redraw();
+      if (snapshot.warning) {
+        notice(snapshot.warning);
+        return;
+      }
       if (snapshot.rebuilt) {
         // Reload the iframe to pick up the regenerated WOFF2 files.
         frame.contentWindow!.location.reload();

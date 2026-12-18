@@ -50,16 +50,24 @@ export function catalogStore({ file, reference, fonts, prepare }) {
         if (!prepare) throw Error('폰트에 없는 글자 · ' + needsFonts);
         for (const [path, data] of await prepare(source)) outputs.set(path, data);
       }
-      check(digest(await readFile(file, 'utf8')));
-      await replaceFiles(outputs);
-      return { ...await read(), rebuilt: Boolean(needsFonts) };
+      await replaceFiles(outputs, async () => check(digest(await readFile(file, 'utf8'))));
+
+      // The write has committed. A metadata failure must not invalidate its revision.
+      const saved = { ...snapshot, revision: digest(source), rebuilt: Boolean(needsFonts) };
+      if (saved.rebuilt) {
+        try { saved.fonts = await fonts(); }
+        catch {
+          return { ...saved, fonts: undefined, warning: '문구와 폰트를 저장했지만 폰트 정보를 다시 읽지 못했습니다. 새로고침해 주세요.' };
+        }
+      }
+      return saved;
     } finally { saving = false; }
   }
   return { read, save };
 }
 
 // Finish validation and stage every output before replacing any project file.
-async function replaceFiles(outputs) {
+async function replaceFiles(outputs, checkRevision) {
   const suffix = '.' + randomUUID() + '.tmp';
   const previous = new Map();
   const written = [];
@@ -68,6 +76,8 @@ async function replaceFiles(outputs) {
       previous.set(path, await readFile(path));
       await writeFile(path + suffix, data, { flag: 'wx' });
     }
+    // Another program may have edited the catalog while the fonts were staged.
+    await checkRevision();
     for (const path of outputs.keys()) {
       await rename(path + suffix, path);
       written.push(path);

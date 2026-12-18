@@ -74,6 +74,7 @@ Run `npm run editor` and open [the local editor](http://127.0.0.1:5198/). Use `E
 
 - The server uses Vite with a root `index.html`, editor mode and the game's Vite config disabled. It serves the editor UI from the installed package. The game loads in a same-origin iframe at `/index.html?preview`.
 - Provide a unique project ID and scene IDs. The [preview bridge](src/preview.ts) calls `draw(id, true)` once for every registered scene to build the usage index. Render synchronously, return a CSS selector for the active UI roots and skip expensive graphics during indexing. Use `static: true` for scenes that cannot be played.
+- The bridge uses `data-game-text-editor-key` for inspection and leaves the game's `data-i18n` attributes intact. When several elements share a key, keep their order stable across redraws so the editor can preserve the selected occurrence.
 - With no scene ID, redraw the current game state. The renderer and adapter must share the same mutable catalog. Text rendered inside canvas textures needs separate hit testing.
 - Suspend timers and simulation in `freeze(true)`. Isolate saves and disable external effects such as analytics in the editor iframe, including during play.
 - If the game uses subset fonts, supply `fonts()` returning `{ primary, fallback }` character strings. The primary face must cover Hangul syllables. Provide `prepare(source)` to validate new glyphs and return a map of existing output paths to replacement bytes. Use absolute output paths and stage the work outside the project. Omit both hooks if the game uses full fonts.

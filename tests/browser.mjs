@@ -15,7 +15,8 @@ let child, browser;
 try {
   // Exercise the same CLI, package exports and files a separate game receives.
   const { stdout } = await run('npm', ['pack', '--json', '--pack-destination', cwd]);
-  const [archive] = JSON.parse(stdout);
+  // npm 11 returns an array and npm 12 returns a package-name map.
+  const [archive] = Object.values(JSON.parse(stdout));
   for (const file of archive.files) {
     assert.match(file.path, /^(src\/|LICENSE$|README.md$|package.json$)/);
   }
@@ -24,6 +25,7 @@ try {
   const manifest = JSON.parse(await readFile('package.json', 'utf8'));
   await run('npm', ['install', '--no-audit', '--no-fund', '--ignore-scripts',
     './' + archive.filename, 'vite@' + manifest.devDependencies.vite], { cwd });
+  await cp('tests/cached-renderer.html', path.join(cwd, 'cached-renderer.html'));
   const before = JSON.parse(await catalog('ko'));
   const reference = await catalog('en');
   child = spawn('node_modules/.bin/game-text-editor', [], {
@@ -42,8 +44,16 @@ try {
   await page.goto(base);
   const preview = page.frameLocator('iframe');
   await page.click('[data-scene=play]');
-  await preview.locator('h1').click();
   const input = page.locator('#value');
+  const seventh = preview.locator('#stars button').nth(6);
+  await seventh.click();
+  await expect(input).toHaveValue(before.star);
+  await input.fill('Star {number}');
+  await expect(page.locator('#output')).toContainText('Star 7');
+  await expect(seventh).toHaveAttribute('aria-label', 'Star 7');
+  await page.click('#restore');
+  await expect(page.locator('#output')).toContainText(before.star.replace('{number}', '7'));
+  await preview.locator('h1').click();
   await expect(input).toHaveValue(before.progress);
   await input.fill('New');
   await page.click('#save');
@@ -67,6 +77,16 @@ try {
   for (let star = 1; star <= 7; star++) await preview.locator('#stars button').nth(star-1).click();
   await page.click('#edit');
   await expect(preview.locator('h1')).toHaveText(before.done);
+  await page.goto(base + '/cached-renderer.html');
+  await page.waitForFunction(() => window.preview);
+  const keys = await page.evaluate(() => window.preview.scenes.map(scene => scene.keys));
+  assert.deepEqual(keys, [['first'], ['second']]);
+  await expect(page.locator('h1')).toHaveText('Two');
+  await page.evaluate(() => { window.preview.show({ second: 'Updated' }); });
+  await expect(page.locator('h1')).toHaveText('Updated');
+  await expect(page.locator('h1')).toHaveAttribute('data-i18n', 'game-title');
+  await expect(page.locator('h1')).toHaveAttribute('data-game-text-editor-key', 'second');
+  await expect(page.locator('aside')).toHaveAttribute('data-i18n', 'game-sidebar');
   assert.deepEqual(errors, []);
   console.log('Installed package, CLI, scene editing, draft recovery, save and gameplay passed.');
 } finally {

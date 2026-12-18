@@ -14,11 +14,17 @@ export interface Adapter {
   draw: (id?: string, indexing?: boolean) => string;
 }
 
+const keyAttribute = 'data-game-text-editor-key';
+
+// Renderers may skip DOM updates when a formatted string matches their last draw.
+let traceId = 0;
+
 // Use short-lived tokens so identical translations, inline variables and labels
 // keep their identity. Restore real text nodes before paint, without extra wrappers.
 function trace(adapter: Adapter, scene?: string, indexing = false) {
   const calls: (Usage & { nested: Usage[] })[] = [];
-  const token = /\uE000(\d+)\uE001/g;
+  const prefix = `\uE000${++traceId}:`;
+  const token = new RegExp(prefix + '(\\d+)\uE001', 'g');
   const targets: Target[] = [];
   const marker: Marker = (key, value, params) => {
     const resolve = (text: string) => text.replace(token, (match, i) => calls[i]?.value ?? match);
@@ -28,7 +34,7 @@ function trace(adapter: Adapter, scene?: string, indexing = false) {
     });
     const values = Object.fromEntries(Object.entries(params).map(([k, v]) => [k, resolve(String(v))]));
     const index = calls.push({ key, value: resolve(value), params: values, nested }) - 1;
-    return '\uE000' + index + '\uE001';
+    return prefix + index + '\uE001';
   };
   adapter.translator.mark = marker;
   let scope: string;
@@ -37,7 +43,7 @@ function trace(adapter: Adapter, scene?: string, indexing = false) {
   const elements = document.querySelectorAll('body *, head title, head meta[name="description"]');
   for (const element of elements) {
     const include = element.closest(scope);
-    element.removeAttribute('data-i18n');
+    element.removeAttribute(keyAttribute);
     function restore(source: string, node?: Text, attribute?: string) {
       let result = '', last = 0;
       const ranges: [Range, number, number][] = [];
@@ -53,7 +59,7 @@ function trace(adapter: Adapter, scene?: string, indexing = false) {
         if (range) ranges.push([range, start, result.length]);
         targets.push({ ...usage, element, range, attribute });
         for (const child of usage.nested) targets.push({ ...child, element, range, attribute });
-        element.setAttribute('data-i18n', [element.getAttribute('data-i18n'), usage.key].filter(Boolean).join(' '));
+        element.setAttribute(keyAttribute, [element.getAttribute(keyAttribute), usage.key].filter(Boolean).join(' '));
       }
       result += source.slice(last);
       if (node) {
@@ -66,10 +72,10 @@ function trace(adapter: Adapter, scene?: string, indexing = false) {
       return result;
     }
     for (const node of element.childNodes) {
-      if (node instanceof Text && node.data.includes('\uE000')) restore(node.data, node, element.tagName === 'TITLE' ? 'document.title' : undefined);
+      if (node instanceof Text && node.data.includes(prefix)) restore(node.data, node, element.tagName === 'TITLE' ? 'document.title' : undefined);
     }
     for (const attr of [...element.attributes]) {
-      if (attr.value.includes('\uE000')) attr.value = restore(attr.value, undefined, attr.name);
+      if (attr.value.includes(prefix)) attr.value = restore(attr.value, undefined, attr.name);
     }
   }
   return targets.sort((a, b) => Number(!!a.attribute) - Number(!!b.attribute));
@@ -79,7 +85,7 @@ export function connectPreview(adapter: Adapter) {
   const style = document.createElement('style');
   style.textContent = `
     .copy-frozen *, .copy-frozen *::before, .copy-frozen *::after { animation:none!important;transition:none!important }
-    .copy-frozen [data-i18n] { cursor: text }
+    .copy-frozen [${keyAttribute}] { cursor: text }
     .copy-outline { position:fixed; pointer-events:none; z-index:99999; border-radius:4px;
       box-shadow:0 0 0 2px #1a4141,0 0 0 4px #5cffda; background:#36ffd61f }
     .copy-outline.hover { box-shadow:0 0 0 2px white; background:#ffffff26 }
@@ -115,8 +121,9 @@ export function connectPreview(adapter: Adapter) {
   function hit(event: MouseEvent) {
     const { clientX: x, clientY: y } = event;
     const contains = (r: DOMRect) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+    const owner = (event.target as Element).closest(`[${keyAttribute}]`);
     return targets.find(t => t.range && [...t.range.getClientRects()].some(contains))
-      ?? targets.find(t => t.element === (event.target as Element).closest('[data-i18n]'))
+      ?? targets.find(t => t.element === owner)
       ?? targets.find(t => t.attribute && t.element.tagName !== 'CANVAS' && contains(t.element.getBoundingClientRect()));
   }
   const refresh = () => { drawBox(selected, current); hover.hidden = true; };
@@ -141,12 +148,16 @@ export function connectPreview(adapter: Adapter) {
       freeze(true);
       Object.assign(adapter.catalog, values);
       const scroll = [...document.querySelectorAll('*')].filter(el => el.scrollTop).map(el => [el.className, el.scrollTop] as const);
+      // A redraw may replace all DOM nodes. Keep the ordinal within this key and field.
+      const prior = scene === undefined ? current : undefined;
+      const sameField = (target: Target) => prior && target.key === prior.key && target.attribute === prior.attribute;
+      const occurrence = prior ? targets.filter(sameField).indexOf(prior) : -1;
       targets = trace(adapter, scene);
+      current = occurrence >= 0 ? targets.filter(sameField)[occurrence] : undefined;
       if (!scene) for (const [name, top] of scroll) {
         const node = document.getElementsByClassName(String(name))[0];
         if (node) node.scrollTop = top;
       }
-      current = undefined;
       return targets;
     },
     highlight(key: string, scroll = true): Usage | undefined {
