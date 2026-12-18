@@ -22,18 +22,25 @@ let traceId = 0;
 // Use short-lived tokens so identical translations, inline variables and labels
 // keep their identity. Restore real text nodes before paint, without extra wrappers.
 function trace(adapter: Adapter, scene?: string, indexing = false) {
-  const calls: (Usage & { nested: Usage[] })[] = [];
+  type Call = Usage & { nested: { call: Call; offset: number }[] };
+  const calls: Call[] = [];
   const prefix = `\uE000${++traceId}:`;
   const token = new RegExp(prefix + '(\\d+)\uE001', 'g');
   const targets: Target[] = [];
   const marker: Marker = (key, value, params) => {
     const resolve = (text: string) => text.replace(token, (match, i) => calls[i]?.value ?? match);
-    const nested = [...value.matchAll(token)].flatMap(match => {
-      const child = calls[Number(match[1])];
-      return child ? [child, ...child.nested] : [];
+    const nested: Call['nested'] = [];
+    // String offsets and DOM text ranges both count UTF-16 code units.
+    let shift = 0;
+    const rendered = value.replace(token, (match, i, offset) => {
+      const child = calls[i];
+      if (!child) return match;
+      nested.push({ call: child, offset: offset + shift });
+      shift += child.value.length - match.length;
+      return child.value;
     });
     const values = Object.fromEntries(Object.entries(params).map(([k, v]) => [k, resolve(String(v))]));
-    const index = calls.push({ key, value: resolve(value), params: values, nested }) - 1;
+    const index = calls.push({ key, value: rendered, params: values, nested }) - 1;
     return prefix + index + '\uE001';
   };
   adapter.translator.mark = marker;
@@ -49,6 +56,12 @@ function trace(adapter: Adapter, scene?: string, indexing = false) {
     function restore(source: string, node?: Text, attribute?: string) {
       let result = '', last = 0;
       const ranges: [Range, number, number][] = [];
+      function track({ nested, ...usage }: Call, start: number) {
+        const range = node ? document.createRange() : undefined;
+        if (range) ranges.push([range, start, start + usage.value.length]);
+        targets.push({ ...usage, element, ...(range && { range }), ...(attribute !== undefined && { attribute }) });
+        for (const child of nested) track(child.call, start + child.offset);
+      }
       for (const match of source.matchAll(token)) {
         const usage = calls[Number(match[1])];
         if (!usage) continue;
@@ -57,11 +70,7 @@ function trace(adapter: Adapter, scene?: string, indexing = false) {
         result += usage.value;
         last = match.index + match[0].length;
         if (!include) continue;
-        const range = node ? document.createRange() : undefined;
-        if (range) ranges.push([range, start, result.length]);
-        const location = { element, ...(range && { range }), ...(attribute !== undefined && { attribute }) };
-        targets.push({ ...usage, ...location });
-        for (const child of usage.nested) targets.push({ ...child, ...location });
+        track(usage, start);
         element.setAttribute(keyAttribute, [element.getAttribute(keyAttribute), usage.key].filter(Boolean).join(' '));
       }
       result += source.slice(last);
@@ -176,8 +185,12 @@ export function connectPreview(adapter: Adapter) {
     // The browser already resolved stacking and pointer events. Only use geometry
     // to distinguish multiple translation runs on the element that was hit.
     const candidates = targets.filter(t => t.element === owner);
-    return candidates.find(t => t.range && Array.from(t.range.getClientRects()).some(contains))
-      ?? candidates[0];
+    // Each parent precedes its children. Prefer the innermost translated run.
+    for (let i = candidates.length - 1; i >= 0; i--) {
+      const { range } = candidates[i];
+      if (range && Array.from(range.getClientRects()).some(contains)) return candidates[i];
+    }
+    return candidates[0];
   }
   const refresh = () => { drawBox(selected, current); hover.hidden = true; };
   window.addEventListener('resize', () => {
@@ -188,7 +201,8 @@ export function connectPreview(adapter: Adapter) {
   document.fonts.addEventListener('loadingdone', () => {
     if (!playing) bridge.fontsLoaded();
   });
-  const cancel = new Set(['pointerdown', 'pointerup', 'click', 'beforeinput', 'submit', 'reset']);
+  const cancel = new Set(['pointerdown', 'pointerup', 'click', 'dblclick', 'auxclick', 'contextmenu',
+    'beforeinput', 'submit', 'reset']);
   for (const event of [...cancel, 'pointermove', 'mousemove', 'wheel', 'keydown', 'keypress', 'keyup',
     'pointerover', 'pointerenter', 'pointerout', 'pointerleave',
     'mouseover', 'mouseenter', 'mouseout', 'mouseleave',
@@ -202,7 +216,7 @@ export function connectPreview(adapter: Adapter) {
       if (cancel.has(event) || controlKey) e.preventDefault();
       if (event === 'mousemove' || event === 'pointermove') drawBox(hover, hit(e as MouseEvent));
       if ((event === 'mouseleave' || event === 'pointerleave') && !(e as MouseEvent).relatedTarget) hover.hidden = true;
-      if (event === 'pointerdown') {
+      if (event === 'pointerdown' && (e as PointerEvent).button === 0) {
         const target = hit(e as PointerEvent);
         if (target) { current = target; bridge.pick(target.key); }
       }

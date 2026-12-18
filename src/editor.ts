@@ -80,8 +80,11 @@ function launch(preview: Preview, snapshot: Snapshot) {
   const previewValues = () => Object.fromEntries(keys.map(k => [k, invalid(k) ? snapshot.values[k] : values[k]]));
   const glyphs = (k: string) => missingGlyphs(values[k], snapshot.fonts);
   const changes = () => Object.fromEntries(keys.filter(changed).map(k => [k, values[k]]));
+  let pendingBackup: string | null = null;
+  let storageLoaded = false;
   try {
-    const saved = JSON.parse(localStorage.getItem(storageKey) || '{}');
+    const stored = localStorage.getItem(storageKey);
+    const saved = JSON.parse(stored || '{}');
     reviewed = saved.reviewed ?? {};
     if (saved.revision === snapshot.revision) {
       for (const k of keys) if (typeof saved.changes?.[k] === 'string') values[k] = saved.changes[k];
@@ -91,14 +94,24 @@ function launch(preview: Preview, snapshot: Snapshot) {
         if (!scene.keys.includes(key)) scene = locations(key)[0] ?? scene;
       }
     } else if (saved.changes && Object.keys(saved.changes).length) {
-      localStorage.setItem(storageKey + ':backup', JSON.stringify(saved));
-      notice('원본 파일이 바뀌어 이전 초안을 브라우저에 따로 보관했어요.');
+      pendingBackup = stored;
     }
-  } catch { notice('브라우저의 검토 기록을 불러올 수 없습니다.'); }
+    storageLoaded = true;
+  } catch { notice('검토 기록을 읽을 수 없어 초안을 자동 저장하지 않습니다.'); }
   const persist = () => {
+    if (!storageLoaded) return;
     try {
+      // A smaller write could overwrite the only copy even when the backup exceeds quota.
+      if (pendingBackup !== null) {
+        localStorage.setItem(storageKey + ':backup', pendingBackup);
+        pendingBackup = null;
+        notice('원본 파일이 바뀌어 이전 초안을 브라우저에 따로 보관했어요.');
+      }
       localStorage.setItem(storageKey, JSON.stringify({ revision: snapshot.revision, reviewed, changes: changes(), scene: scene.id, key }));
-    } catch { notice('브라우저에 초안을 보관할 수 없습니다. 파일에 저장해 주세요.'); }
+    } catch {
+      notice(pendingBackup !== null ? '이전 초안을 백업하지 못해 그대로 보관했습니다. 새 편집 내용은 파일에 저장해 주세요.' :
+        '브라우저에 초안을 보관할 수 없습니다. 파일에 저장해 주세요.');
+    }
   };
   el('project').textContent = preview.name;
   frame.style.visibility = 'visible';
@@ -184,7 +197,8 @@ function launch(preview: Preview, snapshot: Snapshot) {
     el('usageTitle').textContent = '사용 화면 · ' + places.length;
     el('places').replaceChildren(...places.map(s => row(s.group + ' / ' + s.label, () => open(s, key), 'chip' + (s === scene ? ' active' : ''))));
     if (!places.length) el('places').textContent = '등록된 화면에서 사용 위치를 찾지 못했습니다.';
-    const local = [...new Set(visible.map(v => v.key))];
+    el('drawing').hidden = playing;
+    const local = playing ? [] : [...new Set(visible.map(v => v.key))];
     el('total').textContent = String(local.length);
     el('visible').replaceChildren(...local.map(k => {
       const item = entry(k);

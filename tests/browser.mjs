@@ -48,6 +48,7 @@ try {
   await cp('tests/cached-renderer.html', path.join(cwd, 'cached-renderer.html'));
   await cp('tests/layered-renderer.html', path.join(cwd, 'layered-renderer.html'));
   await cp('tests/body-renderer.html', path.join(cwd, 'body-renderer.html'));
+  await cp('tests/nested-renderer.html', path.join(cwd, 'nested-renderer.html'));
   const before = JSON.parse(await catalog('ko'));
   const reference = await catalog('en');
   child = spawn('node_modules/.bin/game-text-editor', [], {
@@ -156,13 +157,39 @@ try {
   await page.selectOption('#size', '375 × 667');
   await expect(preview.locator('body')).toHaveAttribute('data-width', '375');
   await preview.locator('#action').click();
+  await expect(page.locator('.drawing')).toBeHidden();
+  await expect(page.locator('#visible button')).toHaveCount(0);
   for (let star = 1; star <= 7; star++) await preview.locator('#stars button').nth(star-1).click();
   await page.click('#edit');
+  await expect(page.locator('#visible [data-key=done]')).toBeVisible();
+  await expect(page.locator('#visible [data-key=intro]')).toHaveCount(0);
   await expect(preview.locator('h1')).toHaveText(before.done);
   await page.selectOption('#size', '430 × 932');
   await expect(preview.locator('body')).toHaveAttribute('data-width', '430');
   await expect(preview.locator('h1')).toHaveAttribute('data-game-text-editor-key', 'done');
   await expect(preview.locator('h1')).toHaveText(before.done);
+  // A quota error on the extra backup can still allow a smaller primary write.
+  const storageKey = 'text-editor:constellation-example';
+  const stale = JSON.stringify({ revision: 'old', changes: { title: 'x'.repeat(40000) } });
+  await page.evaluate(([key, value]) => localStorage.setItem(key, value), [storageKey, stale]);
+  await page.addInitScript(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.endsWith(':backup') && !window.allowBackup) throw new DOMException('full', 'QuotaExceededError');
+      write.call(this, key, value);
+    };
+  });
+  await page.reload();
+  await expect(input).toBeEnabled();
+  const stored = key => page.evaluate(k => localStorage.getItem(k), key);
+  assert.equal(await stored(storageKey), stale);
+  await input.fill('First edit');
+  assert.equal(await stored(storageKey), stale);
+  assert.equal(await stored(storageKey + ':backup'), null);
+  await page.evaluate(() => { window.allowBackup = true; });
+  await input.fill('Next edit');
+  assert.equal(await stored(storageKey + ':backup'), stale);
+  assert.ok(Object.values(JSON.parse(await stored(storageKey)).changes).includes('Next edit'));
   await page.goto(base + '/cached-renderer.html');
   await page.waitForFunction(() => window.preview);
   const keys = await page.evaluate(() => window.preview.scenes.map(scene => scene.keys));
@@ -204,6 +231,30 @@ try {
     keys: ['action', 'back', 'direct', 'field', 'front', 'notes', 'screen', 'suffix'],
     actionCount: 1,
   });
+  await page.goto(base + '/nested-renderer.html');
+  await page.waitForFunction(() => window.preview);
+  const message = page.locator('main');
+  await expect(message).toHaveText('★ Welcome, Dr. Alice! Dr. Alice');
+  const span = text => message.evaluate((node, text) => {
+    const start = node.textContent.lastIndexOf(text);
+    const range = document.createRange();
+    range.setStart(node.firstChild, start);
+    range.setEnd(node.firstChild, start + text.length);
+    const { x, y, width, height } = range.getBoundingClientRect();
+    return { x, y, width, height };
+  }, text);
+  for (const [text, key] of [['Welcome', 'greeting'], ['Dr.', 'who'], ['Alice!', 'name'], ['Alice', 'name']]) {
+    const rect = await span(text);
+    await page.mouse.click(rect.x + 5, rect.y + rect.height / 2);
+    assert.equal(await page.evaluate(() => window.picked), key);
+  }
+  await page.evaluate(() => {
+    window.preview.show({ name: 'Beatrice' });
+    window.preview.highlight('name');
+  });
+  const nameRect = await span('Beatrice');
+  const box = await page.locator('.copy-outline.selected').boundingBox();
+  assert.ok(Math.abs(box.x - (nameRect.x - 3)) < 1 && Math.abs(box.width - (nameRect.width + 6)) < 1);
   const mobile = await browser.newPage({ hasTouch: true });
   mobile.on('pageerror', error => errors.push(error.message));
   await mobile.goto(base + '/body-renderer.html');
@@ -234,7 +285,25 @@ try {
   await expect(mobile.locator('[property="og:title"]')).toHaveAttribute('content', 'Card');
   await expect(mobile.locator('[name=other]')).toHaveAttribute('content', 'Unindexed');
   assert.deepEqual(await mobile.evaluate(() => window.preview.scenes[0].keys.sort()), ['action', 'title']);
+  const extraClicks = async () => {
+    await action.dblclick();
+    await action.click({ button: 'middle' });
+    await action.click({ button: 'right' });
+  };
+  await mobile.evaluate(() => {
+    window.extra = [];
+    for (const type of ['dblclick', 'auxclick', 'contextmenu']) {
+      document.addEventListener(type, event => {
+        window.extra.push(type);
+        event.preventDefault();
+      }, true);
+    }
+  });
+  await extraClicks();
+  assert.deepEqual(await mobile.evaluate(() => window.extra), []);
   await mobile.evaluate(() => window.preview.play());
+  await extraClicks();
+  assert.deepEqual(await mobile.evaluate(() => [...new Set(window.extra)].sort()), ['auxclick', 'contextmenu', 'dblclick']);
   await action.tap();
   await mobile.keyboard.press('Space');
   assert.deepEqual(await mobile.evaluate(() => window.actions), ['touchstart', 'touchend', 'keydown', 'keyup']);
