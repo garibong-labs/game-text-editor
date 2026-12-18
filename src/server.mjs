@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import { createServer, transformWithEsbuild } from 'vite';
-import { readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { chmod, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { randomUUID, createHash } from 'node:crypto';
 import { missingGlyphs, problem } from './validation.mjs';
 
@@ -19,7 +19,10 @@ function parseCatalog(text, filename) {
 export function catalogStore({ file, reference, fonts, prepare }) {
   let saving = false;
   async function read() {
-    const source = await readFile(file, 'utf8');
+    return readCatalog(await realpath(file));
+  }
+  async function readCatalog(target) {
+    const source = await readFile(target, 'utf8');
     const values = parseCatalog(source, file);
     const translations = parseCatalog(await readFile(reference, 'utf8'), reference);
     for (const key of Object.keys(values)) {
@@ -31,7 +34,8 @@ export function catalogStore({ file, reference, fonts, prepare }) {
     if (saving) throw Error('다른 저장 작업이 진행 중입니다.');
     saving = true;
     try {
-      const snapshot = await read();
+      const catalogPath = await realpath(file);
+      const snapshot = await readCatalog(catalogPath);
       const check = hash => {
         if (revision !== hash) throw Error('파일이 외부에서 변경되었습니다. 변경 내용을 복사한 뒤 새로고침하세요.');
       };
@@ -45,12 +49,17 @@ export function catalogStore({ file, reference, fonts, prepare }) {
       }
       const source = JSON.stringify(snapshot.values, null, 2) + '\n';
       const needsFonts = missingGlyphs(Object.values(snapshot.values).join(''), snapshot.fonts);
-      const outputs = new Map([[file, source]]);
+      // Rename the actual output, leaving a configured symlink intact.
+      const outputs = new Map([[catalogPath, { link: file, data: source }]]);
       if (needsFonts) {
         if (!prepare) throw Error('폰트에 없는 글자 · ' + needsFonts);
-        for (const [path, data] of await prepare(source)) outputs.set(path, data);
+        for (const [link, data] of await prepare(source)) {
+          const path = await realpath(link);
+          if (outputs.has(path)) throw Error('여러 출력 경로가 같은 파일을 가리킵니다.');
+          outputs.set(path, { link, data });
+        }
       }
-      await replaceFiles(outputs, async () => check(digest(await readFile(file, 'utf8'))));
+      await replaceFiles(outputs, async () => check(digest(await readFile(catalogPath, 'utf8'))));
 
       // The write has committed. A metadata failure must not invalidate its revision.
       const saved = { ...snapshot, revision: digest(source), rebuilt: Boolean(needsFonts) };
@@ -72,9 +81,15 @@ async function replaceFiles(outputs, checkRevision) {
   const previous = new Map();
   const written = [];
   try {
-    for (const [path, data] of outputs) {
+    for (const [path, { data }] of outputs) {
+      const mode = (await stat(path)).mode & 0o777;
       previous.set(path, await readFile(path));
-      await writeFile(path + suffix, data, { flag: 'wx' });
+      await writeFile(path + suffix, data, { flag: 'wx', mode: 0o600 });
+      // Apply the original permissions explicitly, independent of the process umask.
+      await chmod(path + suffix, mode);
+    }
+    for (const [path, { link }] of outputs) {
+      if (await realpath(link) !== path) throw Error('저장할 파일의 연결 대상이 변경되었습니다. 다시 확인해 주세요.');
     }
     // Another program may have edited the catalog while the fonts were staged.
     await checkRevision();

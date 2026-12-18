@@ -1,0 +1,47 @@
+<!doctype html>
+<style>
+  main { display: grid }
+  main > * { grid-area: 1 / 1; background: white; font: 24px monospace; width: max-content }
+  section > div { height: 40px; width: 120px; overflow: auto }
+  section > div::after { content: ""; display: block; height: 260px; width: 300px }
+</style>
+<body>
+  <main><span></span><strong></strong></main>
+  <input><textarea></textarea><input type="button">
+  <section></section>
+  <script type="module">
+    import { connectPreview } from 'game-text-editor/preview';
+
+    const translator = {};
+    const catalog = {
+      back: 'Covered text', front: 'Foreground', suffix: 'Suffix', field: 'Field',
+      notes: 'Notes', action: 'Action', screen: 'Screen', direct: 'Text on body',
+    };
+    const t = key => translator.mark?.(key, catalog[key], {}) ?? catalog[key];
+    const direct = document.createTextNode('');
+    document.body.prepend(direct);
+    const panels = document.querySelector('section');
+    const kept = document.createElement('div');
+    window.preview = connectPreview({
+      id: 'layers', name: 'Layers', translator, catalog,
+      scenes: [{ id: 'form', group: 'Form', label: 'Form' }],
+      freeze() {},
+      draw(scene) {
+        document.body.setAttribute('aria-label', t('screen'));
+        direct.data = t('direct');
+        document.querySelector('span').textContent = t('back');
+        document.querySelector('strong').textContent = t('front') + ' ' + t('suffix');
+        document.querySelector('input').value = t('field');
+        document.querySelector('textarea').value = t('notes');
+        document.querySelector('[type=button]').value = t('action');
+        kept.className = 'scroll';
+        panels.innerHTML = '<div class="scroll"></div><div class="scroll"></div><div></div><div id="named"></div>';
+        panels.append(kept);
+        if (!scene) panels.append(document.getElementById('named'));
+        return 'body';
+      },
+    });
+    window.preview.show({}, 'form');
+    window.preview.pick = key => { window.picked = key; };
+  </script>
+</body>

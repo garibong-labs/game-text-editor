@@ -26,6 +26,7 @@ try {
   await run('npm', ['install', '--no-audit', '--no-fund', '--ignore-scripts',
     './' + archive.filename, 'vite@' + manifest.devDependencies.vite], { cwd });
   await cp('tests/cached-renderer.html', path.join(cwd, 'cached-renderer.html'));
+  await cp('tests/layered-renderer.html', path.join(cwd, 'layered-renderer.html'));
   const before = JSON.parse(await catalog('ko'));
   const reference = await catalog('en');
   child = spawn('node_modules/.bin/game-text-editor', [], {
@@ -87,6 +88,37 @@ try {
   await expect(page.locator('h1')).toHaveAttribute('data-i18n', 'game-title');
   await expect(page.locator('h1')).toHaveAttribute('data-game-text-editor-key', 'second');
   await expect(page.locator('aside')).toHaveAttribute('data-i18n', 'game-sidebar');
+  await page.goto(base + '/layered-renderer.html');
+  await page.waitForFunction(() => window.preview);
+  const foreground = page.locator('strong');
+  await foreground.click({ position: { x: 5, y: 10 } });
+  const first = await page.evaluate(() => window.picked);
+  const rightEdge = await foreground.evaluate(node => node.clientWidth);
+  await foreground.click({ position: { x: rightEdge - 5, y: 10 } });
+  const observed = await page.evaluate(() => {
+    const panels = () => [...document.querySelectorAll('section > div')];
+    panels().forEach((node, i) => {
+      node.scrollTop = [0, 100, 60, 80, 120][i];
+      node.scrollLeft = i * 10;
+    });
+    const usages = window.preview.show({ field: 'Edited' });
+    return {
+      picked: window.picked,
+      scroll: panels().map(node => [node.scrollTop, node.scrollLeft]),
+      label: document.body.getAttribute('aria-label'),
+      direct: document.body.firstChild.data,
+      values: [...document.querySelectorAll('input,textarea')].map(node => node.value),
+      keys: window.preview.scenes[0].keys.sort(),
+      actionCount: usages.filter(item => item.key === 'action').length,
+    };
+  });
+  assert.deepEqual({ first, ...observed }, {
+    first: 'front', picked: 'suffix',
+    scroll: [[0,0], [100,10], [60,20], [120,40], [80,30]],
+    label: 'Screen', direct: 'Text on body', values: ['Edited', 'Notes', 'Action'],
+    keys: ['action', 'back', 'direct', 'field', 'front', 'notes', 'screen', 'suffix'],
+    actionCount: 1,
+  });
   assert.deepEqual(errors, []);
   console.log('Installed package, CLI, scene editing, draft recovery, save and gameplay passed.');
 } finally {

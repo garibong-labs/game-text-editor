@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHash } from 'node:crypto';
-import { mkdtemp, writeFile, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, writeFile, readFile, readdir, rm, symlink, readlink, stat, chmod } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { catalogStore } from '../src/server.mjs';
@@ -81,4 +81,72 @@ test('a failed font metadata refresh still returns the committed revision for th
   const next = await store.save({ revision: saved.revision, changes: { a: '가가' } });
   assert.equal(next.values.a, '가가');
   assert.equal(next.rebuilt, false);
+});
+
+test('saving through relative links updates the shared catalog and font without replacing either link', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'editor-links-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const file = path.join(root, 'ko.json');
+  const font = path.join(root, 'font');
+  const shared = path.join(root, 'shared.json');
+  const sharedFont = path.join(root, 'shared-font');
+  await writeFile(shared, '{"a":"a"}');
+  await writeFile(sharedFont, 'a');
+  await symlink('shared.json', file);
+  await symlink('shared-font', font);
+  const store = catalogStore({ file, reference: file,
+    fonts: async () => ({ primary: await readFile(font, 'utf8'), fallback: '' }),
+    prepare: () => new Map([[font, 'a가']]),
+  });
+  const { revision } = await store.read();
+  const saved = await store.save({ revision, changes: { a: '가' } });
+  assert.deepEqual(JSON.parse(await readFile(shared, 'utf8')), saved.values);
+  assert.equal(await readFile(sharedFont, 'utf8'), 'a가');
+  assert.equal(await readlink(file), 'shared.json');
+  assert.equal(await readlink(font), 'shared-font');
+});
+
+test('each staged replacement retains its own file permissions', { skip: process.platform === 'win32' }, async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'editor-mode-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const file = path.join(root, 'ko.json');
+  const font = path.join(root, 'font');
+  await writeFile(file, '{"a":"a"}');
+  await writeFile(font, 'a');
+  await chmod(file, 0o600);
+  await chmod(font, 0o660);
+  const store = catalogStore({ file, reference: file,
+    fonts: () => ({ primary: 'a', fallback: '' }),
+    prepare: () => new Map([[font, 'a가']]),
+  });
+  const { revision } = await store.read();
+  await store.save({ revision, changes: { a: '가' } });
+  assert.equal((await stat(file)).mode & 0o777, 0o600);
+  assert.equal((await stat(font)).mode & 0o777, 0o660);
+});
+
+test('abort a staged save if a link moves, even between catalogs with identical contents', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'editor-retarget-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const file = path.join(root, 'ko.json');
+  const font = path.join(root, 'font');
+  const original = '{"a":"a"}';
+  for (const name of ['one', 'two']) await writeFile(path.join(root, name), original);
+  await symlink('one', file);
+  await writeFile(font, 'old');
+  async function* stagedFont() {
+    await rm(file);
+    await symlink('two', file);
+    yield 'new';
+  }
+  const store = catalogStore({ file, reference: file,
+    fonts: () => ({ primary: 'a', fallback: '' }),
+    prepare: () => new Map([[font, stagedFont()]]),
+  });
+  const { revision } = await store.read();
+  await assert.rejects(store.save({ revision, changes: { a: '가' } }), /연결 대상/);
+  assert.equal(await readlink(file), 'two');
+  for (const name of ['one', 'two']) assert.equal(await readFile(path.join(root, name), 'utf8'), original);
+  assert.equal(await readFile(font, 'utf8'), 'old');
+  assert.deepEqual((await readdir(root)).sort(), ['font', 'ko.json', 'one', 'two']);
 });

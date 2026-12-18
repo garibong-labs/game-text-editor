@@ -79,6 +79,8 @@ Run `npm run editor` and open [the local editor](http://127.0.0.1:5198/). Use `E
 - Suspend timers and simulation in `freeze(true)`. Isolate saves and disable external effects such as analytics in the editor iframe, including during play.
 - If the game uses subset fonts, supply `fonts()` returning `{ primary, fallback }` character strings. The primary face must cover Hangul syllables. Provide `prepare(source)` to validate new glyphs and return a map of existing output paths to replacement bytes. Use absolute output paths and stage the work outside the project. Omit both hooks if the game uses full fonts.
 
+Saving follows symlinks for the catalog and generated files and preserves each target's Unix permission bits. Use distinct output files. If a link changes targets during staging, the editor aborts the save.
+
 The server binds to IPv4 loopback. Use trusted game code and configs only. Keep the development server local. The save endpoint accepts same-origin JSON requests for keys already in the configured catalog.
 
 ## Development

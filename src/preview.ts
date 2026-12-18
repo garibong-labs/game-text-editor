@@ -40,9 +40,11 @@ function trace(adapter: Adapter, scene?: string, indexing = false) {
   let scope: string;
   try { scope = adapter.draw(scene, indexing); }
   finally { adapter.translator.mark = undefined; }
-  const elements = document.querySelectorAll('body *, head title, head meta[name="description"]');
+  const elements = document.querySelectorAll('body, body *, head title, head meta[name="description"]');
   for (const element of elements) {
     const include = element.closest(scope);
+    const control = element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement ? element : null;
+    const originalDefault = control?.defaultValue;
     element.removeAttribute(keyAttribute);
     function restore(source: string, node?: Text, attribute?: string) {
       let result = '', last = 0;
@@ -77,8 +79,48 @@ function trace(adapter: Adapter, scene?: string, indexing = false) {
     for (const attr of [...element.attributes]) {
       if (attr.value.includes(prefix)) attr.value = restore(attr.value, undefined, attr.name);
     }
+    // Reflected values were already restored above. Dirty controls can hold a
+    // separate live value, even when it was assigned the same token as the default.
+    if (control?.value.includes(prefix)) {
+      control.value = control.value === originalDefault
+        ? control.defaultValue
+        : restore(control.value, undefined, 'value');
+    }
   }
   return targets.sort((a, b) => Number(!!a.attribute) - Number(!!b.attribute));
+}
+
+// Prefer a surviving node, then a stable ID, then the child path from the
+// closest identified ancestor. Classes need not be present or unique.
+function captureScroll() {
+  const positions: {
+    element: Element; anchorId: string; path: number[]; scrollTop: number; scrollLeft: number;
+  }[] = [];
+  for (const element of document.querySelectorAll('*')) {
+    const { scrollTop, scrollLeft } = element;
+    if (!scrollTop && !scrollLeft) continue;
+    const path: number[] = [];
+    let anchor = element;
+    while (!anchor.id && anchor.parentElement) {
+      const parent = anchor.parentElement;
+      path.unshift([...parent.children].indexOf(anchor));
+      anchor = parent;
+    }
+    positions.push({ element, anchorId: anchor.id, path, scrollTop, scrollLeft });
+  }
+  return () => {
+    for (const { element, anchorId, path, scrollTop, scrollLeft } of positions) {
+      let node: Element | null = element;
+      if (!element.isConnected) {
+        node = anchorId ? document.getElementById(anchorId) : document.documentElement;
+        for (const index of path) node = node?.children.item(index) ?? null;
+      }
+      if (node && node.tagName === element.tagName) {
+        node.scrollTop = scrollTop;
+        node.scrollLeft = scrollLeft;
+      }
+    }
+  };
 }
 
 export function connectPreview(adapter: Adapter) {
@@ -122,9 +164,12 @@ export function connectPreview(adapter: Adapter) {
     const { clientX: x, clientY: y } = event;
     const contains = (r: DOMRect) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
     const owner = (event.target as Element).closest(`[${keyAttribute}]`);
-    return targets.find(t => t.range && [...t.range.getClientRects()].some(contains))
-      ?? targets.find(t => t.element === owner)
-      ?? targets.find(t => t.attribute && t.element.tagName !== 'CANVAS' && contains(t.element.getBoundingClientRect()));
+    if (!owner) return;
+    // The browser already resolved stacking and pointer events. Only use geometry
+    // to distinguish multiple translation runs on the element that was hit.
+    const candidates = targets.filter(t => t.element === owner);
+    return candidates.find(t => t.range && [...t.range.getClientRects()].some(contains))
+      ?? candidates[0];
   }
   const refresh = () => { drawBox(selected, current); hover.hidden = true; };
   window.addEventListener('resize', refresh);
@@ -147,17 +192,14 @@ export function connectPreview(adapter: Adapter) {
     show(values: Record<string, string>, scene?: string): Usage[] {
       freeze(true);
       Object.assign(adapter.catalog, values);
-      const scroll = [...document.querySelectorAll('*')].filter(el => el.scrollTop).map(el => [el.className, el.scrollTop] as const);
+      const restoreScroll = scene === undefined ? captureScroll() : undefined;
       // A redraw may replace all DOM nodes. Keep the ordinal within this key and field.
       const prior = scene === undefined ? current : undefined;
       const sameField = (target: Target) => prior && target.key === prior.key && target.attribute === prior.attribute;
       const occurrence = prior ? targets.filter(sameField).indexOf(prior) : -1;
       targets = trace(adapter, scene);
       current = occurrence >= 0 ? targets.filter(sameField)[occurrence] : undefined;
-      if (!scene) for (const [name, top] of scroll) {
-        const node = document.getElementsByClassName(String(name))[0];
-        if (node) node.scrollTop = top;
-      }
+      restoreScroll?.();
       return targets;
     },
     highlight(key: string, scroll = true): Usage | undefined {
