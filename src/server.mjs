@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 import { createServer, transformWithEsbuild } from 'vite';
 import { chmod, constants, copyFile, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { randomUUID, createHash } from 'node:crypto';
-import { missingGlyphs, problem } from './validation.mjs';
+import { blankKeys, missingGlyphs, problem } from './validation.mjs';
 
 const digest = text => createHash('sha256').update(text).digest('hex');
 
@@ -47,6 +47,8 @@ export function catalogStore({ file, reference, fonts, prepare }) {
         if (error) throw Error(key + ' · ' + error);
         snapshot.values[key] = value;
       }
+      const blanks = blankKeys(snapshot.values);
+      if (blanks.length) throw Error('빈 문구를 입력해 주세요. ' + blanks.join(', '));
       const source = JSON.stringify(snapshot.values, null, 2) + '\n';
       const needsFonts = missingGlyphs(Object.values(snapshot.values).join(''), snapshot.fonts);
       // Rename the actual output, leaving a configured symlink intact.

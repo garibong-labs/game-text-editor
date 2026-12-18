@@ -190,3 +190,19 @@ test('font coverage checks only literal text across the catalog', async t => {
   const saved = await store.save({ revision, changes: { title: '밤밤' } });
   assert.equal(saved.rebuilt, false);
 });
+
+test('a save must fill unchanged blank entries before writing the catalog', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'editor-empty-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const file = path.join(root, 'ko.json');
+  const original = JSON.stringify({ title: 'Title', intro: '', start: '  ' });
+  await writeFile(file, original);
+  const store = catalogStore({ file, reference: file });
+  const { revision } = await store.read();
+  await assert.rejects(store.save({ revision, changes: { title: 'Edited' } }), /intro/);
+  await assert.rejects(store.save({ revision, changes: { intro: 'Hello' } }), /start/);
+  assert.equal(await readFile(file, 'utf8'), original);
+  const changes = { title: 'Edited', intro: 'Hello', start: 'Start' };
+  await store.save({ revision, changes });
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), changes);
+});

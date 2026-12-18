@@ -1,5 +1,5 @@
 import type { Preview, Usage } from './preview';
-import { problem, missingGlyphs, variables } from './validation.mjs';
+import { blankKeys, problem, missingGlyphs, variables } from './validation.mjs';
 
 type Catalog = Record<string, string>;
 type Snapshot = { values: Catalog; reference: Catalog; revision: string; fonts?: {primary: string; fallback: string}; rebuilt?: boolean; warning?: string };
@@ -292,19 +292,22 @@ function launch(preview: Preview, snapshot: Snapshot) {
   button('save').onclick = () => {
     const dirty = keys.filter(changed);
     el('dialogTitle').textContent = '변경 내용 · ' + dirty.length + '건';
-    el('diff').replaceChildren(...dirty.map(k => {
+    const blanks = blankKeys(values).filter(k => !changed(k));
+    el('diff').replaceChildren(...[...blanks, ...dirty].map(k => {
       const block = document.createElement('div');
       block.className = 'change';
       const name = row(k + (invalid(k) ? ' · ' + invalid(k) : ''), () => { dialog.close(); pick(k); }, 'link');
+      block.append(name);
+      if (!changed(k)) return block;
       const pair = document.createElement('div');
       const before = document.createElement('del'), after = document.createElement('ins');
       before.textContent = snapshot.values[k];
       after.textContent = values[k];
       pair.append(before, after);
-      block.append(name, pair);
+      block.append(pair);
       return block;
     }));
-    const blocked = dirty.some(invalid);
+    const blocked = blanks.length > 0 || dirty.some(invalid);
     button('confirm').disabled = blocked;
     el('message').textContent = blocked ? '표시된 문구를 확인하세요. 키를 누르면 이동합니다.' :
       keys.some(glyphs) ? '현재 폰트에 없는 글자가 있어 폰트 파일도 다시 생성합니다.' : '';

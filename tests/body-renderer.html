@@ -10,6 +10,10 @@
     const t = key => translator.mark?.(key, catalog[key], {}) ?? catalog[key];
     window.moves = [];
     window.formEvents = [];
+    window.focusEvents = [];
+    for (const type of ['focus', 'focusin', 'blur', 'focusout']) {
+      document.addEventListener(type, () => window.focusEvents.push(type), true);
+    }
     for (const type of ['pointermove', 'mousemove', 'wheel',
       'pointerover', 'pointerenter', 'pointerout', 'pointerleave',
       'mouseover', 'mouseenter', 'mouseout', 'mouseleave']) {

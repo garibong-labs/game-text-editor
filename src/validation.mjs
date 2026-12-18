@@ -4,6 +4,10 @@ export function variables(value) {
   return value.match(placeholder)?.sort() ?? [];
 }
 
+export function blankKeys(values) {
+  return Object.keys(values).filter(key => !values[key].trim());
+}
+
 export function problem(value, original) {
   if (typeof value !== 'string' || !value.trim()) return '문구를 입력하세요.';
   if (/[{}]/.test(value.replace(placeholder, '')) ||

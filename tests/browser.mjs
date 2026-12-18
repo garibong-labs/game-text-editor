@@ -45,6 +45,10 @@ try {
   await run(process.execPath, [path.resolve('node_modules/typescript/bin/tsc'), '--noEmit', '--strict',
     '--exactOptionalPropertyTypes', '--skipLibCheck', '--target', 'ES2022', '--lib', 'ES2022,DOM', '--module', 'ESNext',
     '--moduleResolution', 'Bundler', '--types', 'vite/client', 'main.ts'], { cwd });
+  await writeFile(path.join(cwd, 'consumer.ts'), "import type { Adapter } from 'game-text-editor/preview';\nexport type Game = Adapter;\n");
+  await run(process.execPath, [path.resolve('node_modules/typescript/bin/tsc'), '--noEmit', '--strict',
+    '--noUncheckedIndexedAccess', '--exactOptionalPropertyTypes', '--skipLibCheck', '--lib', 'ES2022,DOM',
+    '--target', 'ES2022', '--module', 'ESNext', '--moduleResolution', 'Bundler', 'consumer.ts'], { cwd });
   await cp('tests/cached-renderer.html', path.join(cwd, 'cached-renderer.html'));
   await cp('tests/layered-renderer.html', path.join(cwd, 'layered-renderer.html'));
   await cp('tests/body-renderer.html', path.join(cwd, 'body-renderer.html'));
@@ -190,6 +194,21 @@ try {
   await input.fill('Next edit');
   assert.equal(await stored(storageKey + ':backup'), stale);
   assert.ok(Object.values(JSON.parse(await stored(storageKey)).changes).includes('Next edit'));
+  await page.evaluate(key => localStorage.removeItem(key), storageKey);
+  await writeFile(path.join(cwd, 'ko.json'), JSON.stringify({ ...before, intro: '' }));
+  await page.reload();
+  await title.click();
+  await input.fill('New title');
+  await page.click('#save');
+  await expect(page.locator('#confirm')).toBeDisabled();
+  await page.locator('#diff button').filter({ hasText: 'intro' }).click();
+  await expect(input).toHaveValue('');
+  await input.fill('Hello');
+  await page.click('#save');
+  await expect(page.locator('#confirm')).toBeEnabled();
+  await page.click('#confirm');
+  await expect(page.locator('dialog')).toBeHidden();
+  assert.deepEqual(JSON.parse(await catalog('ko')), { ...before, title: 'New title', intro: 'Hello' });
   await page.goto(base + '/cached-renderer.html');
   await page.waitForFunction(() => window.preview);
   const keys = await page.evaluate(() => window.preview.scenes.map(scene => scene.keys));
@@ -200,6 +219,21 @@ try {
   await expect(page.locator('h1')).toHaveAttribute('data-i18n', 'game-title');
   await expect(page.locator('h1')).toHaveAttribute('data-game-text-editor-key', 'second');
   await expect(page.locator('aside')).toHaveAttribute('data-i18n', 'game-sidebar');
+  const clipping = await page.evaluate(() => {
+    const panel = document.querySelector('main');
+    const outer = document.createElement('header');
+    panel.before(outer);
+    outer.append(panel);
+    outer.style.cssText = 'overflow:hidden;width:120px';
+    panel.style.cssText = 'overflow-y:auto;width:350px';
+    document.querySelector('h1').style.cssText = 'font:24px monospace;white-space:nowrap';
+    window.preview.show({ second: 'Wide enough to clip' });
+    window.preview.highlight('second', false);
+    const outside = window.preview.clipped();
+    panel.style.width = '100px';
+    return [outside, window.preview.clipped()];
+  });
+  assert.deepEqual(clipping, [true, false]);
   await page.goto(base + '/layered-renderer.html');
   await page.waitForFunction(() => window.preview);
   const foreground = page.locator('strong');
@@ -261,7 +295,10 @@ try {
   await mobile.waitForFunction(() => window.preview);
   const action = mobile.locator('button');
   const field = mobile.locator('form input');
-  await field.focus();
+  await action.focus();
+  await mobile.keyboard.press('Tab');
+  await expect(field).toBeFocused();
+  assert.deepEqual(await mobile.evaluate(() => window.focusEvents), []);
   await mobile.keyboard.type('abc');
   await mobile.keyboard.press('Enter');
   await expect(field).toHaveValue('');
@@ -311,6 +348,8 @@ try {
   await mobile.keyboard.type('abc');
   await mobile.keyboard.press('Enter');
   await expect(field).toHaveValue('abc');
+  assert.deepEqual(await mobile.evaluate(() => [...new Set(window.focusEvents)].sort()),
+    ['blur', 'focus', 'focusin', 'focusout']);
   assert.ok(await mobile.evaluate(() => window.formEvents.includes('submit')));
   await mobile.mouse.move(300, 300);
   await action.hover();

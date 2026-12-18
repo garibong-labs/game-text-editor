@@ -187,8 +187,8 @@ export function connectPreview(adapter: Adapter) {
     const candidates = targets.filter(t => t.element === owner);
     // Each parent precedes its children. Prefer the innermost translated run.
     for (let i = candidates.length - 1; i >= 0; i--) {
-      const { range } = candidates[i];
-      if (range && Array.from(range.getClientRects()).some(contains)) return candidates[i];
+      const candidate = candidates[i];
+      if (candidate?.range && Array.from(candidate.range.getClientRects()).some(contains)) return candidate;
     }
     return candidates[0];
   }
@@ -206,6 +206,7 @@ export function connectPreview(adapter: Adapter) {
   for (const event of [...cancel, 'pointermove', 'mousemove', 'wheel', 'keydown', 'keypress', 'keyup',
     'pointerover', 'pointerenter', 'pointerout', 'pointerleave',
     'mouseover', 'mouseenter', 'mouseout', 'mouseleave',
+    'focus', 'focusin', 'blur', 'focusout',
     'input', 'change', 'touchstart', 'touchmove', 'touchend', 'touchcancel']) {
     window.addEventListener(event, e => {
       if (playing) return;
@@ -255,12 +256,22 @@ export function connectPreview(adapter: Adapter) {
       if (!current?.range || playing) return false;
       const rect = current.range.getBoundingClientRect();
       if (!rect.width) return false;
+      let { left, right, top, bottom } = rect;
       for (let node: Element | null = current.element; node; node = node.parentElement) {
         const style = getComputedStyle(node);
         const bounds = node.getBoundingClientRect();
-        if (/hidden|clip/.test(style.overflowX) && (rect.left < bounds.left - 1 || rect.right > bounds.right + 1)) return true;
-        if (/hidden|clip/.test(style.overflowY) && (rect.top < bounds.top - 1 || rect.bottom > bounds.bottom + 1)) return true;
-        if (/auto|scroll/.test(style.overflowY)) break;
+        if (/hidden|clip/.test(style.overflowX) && (left < bounds.left - 1 || right > bounds.right + 1)) return true;
+        if (/hidden|clip/.test(style.overflowY) && (top < bounds.top - 1 || bottom > bounds.bottom + 1)) return true;
+        // Only the visible part of a scrollable axis can be clipped by an outer container.
+        if (/auto|scroll/.test(style.overflowX)) {
+          left = Math.max(left, bounds.left);
+          right = Math.min(right, bounds.right);
+        }
+        if (/auto|scroll/.test(style.overflowY)) {
+          top = Math.max(top, bounds.top);
+          bottom = Math.min(bottom, bounds.bottom);
+        }
+        if (left >= right || top >= bottom) break;
       }
       return false;
     },
