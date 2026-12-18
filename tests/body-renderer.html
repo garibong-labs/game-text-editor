@@ -10,7 +10,9 @@
     const t = key => translator.mark?.(key, catalog[key], {}) ?? catalog[key];
     window.moves = [];
     window.formEvents = [];
-    for (const type of ['pointermove', 'mousemove']) {
+    for (const type of ['pointermove', 'mousemove', 'wheel',
+      'pointerover', 'pointerenter', 'pointerout', 'pointerleave',
+      'mouseover', 'mouseenter', 'mouseout', 'mouseleave']) {
       document.addEventListener(type, () => window.moves.push(type), true);
     }
     for (const type of ['input', 'change', 'submit']) {

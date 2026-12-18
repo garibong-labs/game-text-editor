@@ -41,7 +41,7 @@ function trace(adapter: Adapter, scene?: string, indexing = false) {
   try { scope = adapter.draw(scene, indexing); }
   finally { delete adapter.translator.mark; }
   // Restore tokens everywhere. Only the adapter's scope controls inclusion in the index.
-  for (const element of document.querySelectorAll('*')) {
+  for (const element of Array.from(document.querySelectorAll('*'))) {
     const include = element.closest(scope);
     const control = element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement ? element : null;
     const originalDefault = control?.defaultValue;
@@ -74,10 +74,10 @@ function trace(adapter: Adapter, scene?: string, indexing = false) {
       }
       return result;
     }
-    for (const node of element.childNodes) {
+    for (const node of Array.from(element.childNodes)) {
       if (node instanceof Text && node.data.includes(prefix)) restore(node.data, node, element.tagName === 'TITLE' ? 'document.title' : undefined);
     }
-    for (const attr of [...element.attributes]) {
+    for (const attr of Array.from(element.attributes)) {
       if (attr.value.includes(prefix)) attr.value = restore(attr.value, undefined, attr.name);
     }
     // Reflected values were already restored above. Dirty controls can hold a
@@ -97,14 +97,14 @@ function captureScroll() {
   const positions: {
     element: Element; anchorId: string; path: number[]; scrollTop: number; scrollLeft: number;
   }[] = [];
-  for (const element of document.querySelectorAll('*')) {
+  for (const element of Array.from(document.querySelectorAll('*'))) {
     const { scrollTop, scrollLeft } = element;
     if (!scrollTop && !scrollLeft) continue;
     const path: number[] = [];
     let anchor = element;
     while (!anchor.id && anchor.parentElement) {
       const parent = anchor.parentElement;
-      path.unshift([...parent.children].indexOf(anchor));
+      path.unshift(Array.from(parent.children).indexOf(anchor));
       anchor = parent;
     }
     positions.push({ element, anchorId: anchor.id, path, scrollTop, scrollLeft });
@@ -128,7 +128,7 @@ export function connectPreview(adapter: Adapter) {
   const style = document.createElement('style');
   style.textContent = `
     .copy-frozen *, .copy-frozen *::before, .copy-frozen *::after { animation:none!important;transition:none!important }
-    .copy-frozen [${keyAttribute}] { cursor: text }
+    .copy-frozen [${keyAttribute}] { cursor: text; pointer-events: auto !important }
     .copy-outline { position:fixed; pointer-events:none; z-index:99999; border-radius:4px;
       box-shadow:0 0 0 2px #1a4141,0 0 0 4px #5cffda; background:#36ffd61f }
     .copy-outline.hover { box-shadow:0 0 0 2px white; background:#ffffff26 }
@@ -176,7 +176,7 @@ export function connectPreview(adapter: Adapter) {
     // The browser already resolved stacking and pointer events. Only use geometry
     // to distinguish multiple translation runs on the element that was hit.
     const candidates = targets.filter(t => t.element === owner);
-    return candidates.find(t => t.range && [...t.range.getClientRects()].some(contains))
+    return candidates.find(t => t.range && Array.from(t.range.getClientRects()).some(contains))
       ?? candidates[0];
   }
   const refresh = () => { drawBox(selected, current); hover.hidden = true; };
@@ -185,9 +185,13 @@ export function connectPreview(adapter: Adapter) {
     if (!playing) requestAnimationFrame(() => { if (!playing) bridge.resized(); });
   });
   window.addEventListener('scroll', refresh, true);
-  document.addEventListener('mouseleave', () => { hover.hidden = true; });
+  document.fonts.addEventListener('loadingdone', () => {
+    if (!playing) bridge.fontsLoaded();
+  });
   const cancel = new Set(['pointerdown', 'pointerup', 'click', 'beforeinput', 'submit', 'reset']);
-  for (const event of [...cancel, 'pointermove', 'mousemove', 'keydown', 'keypress', 'keyup',
+  for (const event of [...cancel, 'pointermove', 'mousemove', 'wheel', 'keydown', 'keypress', 'keyup',
+    'pointerover', 'pointerenter', 'pointerout', 'pointerleave',
+    'mouseover', 'mouseenter', 'mouseout', 'mouseleave',
     'input', 'change', 'touchstart', 'touchmove', 'touchend', 'touchcancel']) {
     window.addEventListener(event, e => {
       if (playing) return;
@@ -197,6 +201,7 @@ export function connectPreview(adapter: Adapter) {
         && e.target instanceof Element && e.target.matches('input, textarea, select, button');
       if (cancel.has(event) || controlKey) e.preventDefault();
       if (event === 'mousemove' || event === 'pointermove') drawBox(hover, hit(e as MouseEvent));
+      if ((event === 'mouseleave' || event === 'pointerleave') && !(e as MouseEvent).relatedTarget) hover.hidden = true;
       if (event === 'pointerdown') {
         const target = hit(e as PointerEvent);
         if (target) { current = target; bridge.pick(target.key); }
@@ -204,7 +209,7 @@ export function connectPreview(adapter: Adapter) {
     }, true);
   }
   const bridge = {
-    id: adapter.id, name: adapter.name, scenes, pick: (_key: string) => {}, resized: refresh,
+    id: adapter.id, name: adapter.name, scenes, pick: (_key: string) => {}, resized: refresh, fontsLoaded: refresh,
     show(values: Record<string, string>, scene?: string): Usage[] {
       freeze(true);
       Object.assign(adapter.catalog, values);

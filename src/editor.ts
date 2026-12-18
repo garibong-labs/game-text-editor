@@ -293,7 +293,7 @@ function launch(preview: Preview, snapshot: Snapshot) {
     const blocked = dirty.some(invalid);
     button('confirm').disabled = blocked;
     el('message').textContent = blocked ? '표시된 문구를 확인하세요. 키를 누르면 이동합니다.' :
-      dirty.some(glyphs) ? '새 글자가 있어 폰트 파일도 다시 생성합니다.' : '';
+      keys.some(glyphs) ? '현재 폰트에 없는 글자가 있어 폰트 파일도 다시 생성합니다.' : '';
     dialog.showModal();
   };
   button('confirm').onclick = async () => {
@@ -322,6 +322,7 @@ function launch(preview: Preview, snapshot: Snapshot) {
     }
   };
   select('size').onchange = sizeFrame;
+  preview.fontsLoaded = () => { if (!playing) inspect(false, true); };
   preview.resized = () => { if (!playing) redraw(true); };
   open(scene, key || undefined);
 }

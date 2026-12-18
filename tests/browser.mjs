@@ -43,7 +43,7 @@ try {
   await run('npm', ['install', '--no-audit', '--no-fund', '--ignore-scripts',
     './' + archive.filename, 'vite@' + manifest.devDependencies.vite], { cwd });
   await run(process.execPath, [path.resolve('node_modules/typescript/bin/tsc'), '--noEmit', '--strict',
-    '--exactOptionalPropertyTypes', '--skipLibCheck', '--target', 'ES2022', '--module', 'ESNext',
+    '--exactOptionalPropertyTypes', '--skipLibCheck', '--target', 'ES2022', '--lib', 'ES2022,DOM', '--module', 'ESNext',
     '--moduleResolution', 'Bundler', '--types', 'vite/client', 'main.ts'], { cwd });
   await cp('tests/cached-renderer.html', path.join(cwd, 'cached-renderer.html'));
   await cp('tests/layered-renderer.html', path.join(cwd, 'layered-renderer.html'));
@@ -63,10 +63,35 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   const blocked = await page.request.post(base + '/api/catalog', { headers: { origin: 'https://example.org' }, data: {} });
   assert.equal(blocked.status(), 403);
+  await page.route('**/api/catalog', async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    await route.fulfill({ response, json: { ...data, fonts: { primary: before.title + 'i', fallback: '' } } });
+  }, { times: 1 });
   await page.goto(base);
   const preview = page.frameLocator('iframe');
   const input = page.locator('#value');
   await preview.locator('h1').click();
+  const title = preview.locator('h1');
+  await title.evaluate(node => {
+    node.style.cssText = 'font: 20px Late, sans-serif; letter-spacing: normal; width: 125px; overflow: hidden; white-space: nowrap';
+  });
+  await input.fill('iiiiiiiiii');
+  await expect(page.locator('#warning')).toBeEmpty();
+  const outlineWidth = () => preview.locator('.copy-outline.selected').evaluate(node => node.getBoundingClientRect().width);
+  assert.ok(await outlineWidth() < 125);
+  await title.evaluate(async () => {
+    const font = new FontFace('Late', 'local("Arial"), local("Liberation Sans"), local("DejaVu Sans")', { sizeAdjust: '400%' });
+    document.fonts.add(font);
+    await font.load();
+    await document.fonts.ready;
+  });
+  await expect(page.locator('#warning')).toContainText('영역을 벗어납니다');
+  assert.ok(await outlineWidth() > 125);
+  await expect(input).toHaveValue('iiiiiiiiii');
+  await page.click('#save');
+  await expect(page.locator('#message')).toContainText('폰트 파일');
+  await page.click('#cancel');
   await input.fill('{count}');
   await expect(page.locator('#warning')).toContainText('변수');
   await expect(preview.locator('h1')).toHaveText(before.title);
@@ -119,7 +144,15 @@ try {
   assert.equal(await catalog('en'), reference);
   await page.fill('#search', 'intro');
   await page.click('#list [data-key=intro]');
+  const hud = preview.locator('footer p');
+  await hud.evaluate(node => { node.style.pointerEvents = 'none'; });
+  await preview.locator('h1').click();
+  await expect(input).toHaveValue(before.title);
+  await expect(hud).toHaveCSS('pointer-events', 'auto');
+  await hud.click();
+  await expect(input).toHaveValue(before.intro);
   await page.click('#play');
+  await expect(hud).toHaveCSS('pointer-events', 'none');
   await page.selectOption('#size', '375 × 667');
   await expect(preview.locator('body')).toHaveAttribute('data-width', '375');
   await preview.locator('#action').click();
@@ -182,9 +215,14 @@ try {
   await mobile.keyboard.press('Enter');
   await expect(field).toHaveValue('');
   assert.deepEqual(await mobile.evaluate(() => window.formEvents), []);
+  await mobile.evaluate(() => { document.body.style.minHeight = '200vh'; });
+  await action.hover();
+  await expect(mobile.locator('.copy-outline.hover')).toBeVisible();
+  await mobile.mouse.move(300, 300);
+  await mobile.mouse.wheel(0, 100);
+  await expect.poll(() => mobile.evaluate(() => scrollY)).toBeGreaterThan(0);
   await action.hover();
   assert.deepEqual(await mobile.evaluate(() => window.moves), []);
-  await expect(mobile.locator('.copy-outline.hover')).toBeVisible();
   await action.tap();
   await mobile.keyboard.press('Space');
   const canScroll = await action.evaluate(node =>
@@ -207,7 +245,10 @@ try {
   assert.ok(await mobile.evaluate(() => window.formEvents.includes('submit')));
   await mobile.mouse.move(300, 300);
   await action.hover();
-  assert.ok(await mobile.evaluate(() => ['pointermove', 'mousemove'].every(type => window.moves.includes(type))));
+  await mobile.mouse.wheel(0, 100);
+  await expect.poll(() => mobile.evaluate(() => ['pointermove', 'mousemove', 'wheel',
+    'pointerover', 'pointerenter', 'pointerout', 'pointerleave',
+    'mouseover', 'mouseenter', 'mouseout', 'mouseleave'].every(type => window.moves.includes(type)))).toBe(true);
   assert.deepEqual(errors, []);
   console.log('Installed package, CLI, scene editing, draft recovery, save and gameplay passed.');
 } finally {
