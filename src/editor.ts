@@ -76,6 +76,8 @@ function launch(preview: Preview, snapshot: Snapshot) {
   const changed = (k: string) => values[k] !== snapshot.values[k];
   const done = (k: string) => reviewed[k] === values[k];
   const invalid = (k: string) => problem(values[k], snapshot.values[k]);
+  // Keep raw drafts editable and persisted, but never feed invalid placeholders to the game.
+  const previewValues = () => Object.fromEntries(keys.map(k => [k, invalid(k) ? snapshot.values[k] : values[k]]));
   const glyphs = (k: string) => missingGlyphs(values[k], snapshot.fonts);
   const changes = () => Object.fromEntries(keys.filter(changed).map(k => [k, values[k]]));
   try {
@@ -213,14 +215,14 @@ function launch(preview: Preview, snapshot: Snapshot) {
     playing = false;
     manual = false;
     scene = s;
-    visible = preview.show(values, s.id);
+    visible = preview.show(previewValues(), s.id);
     key = selected ?? visible.find(t => !t.attribute)?.key ?? s.keys[0] ?? keys[0];
     inspect();
   }
   function pick(k: string) {
     if (playing) {
       playing = false;
-      visible = preview.show(values);
+      visible = preview.show(previewValues());
     }
     if (!visible.some(t => t.key === k)) {
       const destination = locations(k)[0];
@@ -241,7 +243,7 @@ function launch(preview: Preview, snapshot: Snapshot) {
   button('edit').onclick = () => {
     if (!playing) return;
     playing = false;
-    visible = preview.show(values);
+    visible = preview.show(previewValues());
     if (!visible.some(t => t.key === key)) key = visible[0]?.key ?? key;
     inspect();
   };
@@ -260,7 +262,7 @@ function launch(preview: Preview, snapshot: Snapshot) {
   };
   function redraw(typing = false) {
     playing = false;
-    visible = preview.show(values);
+    visible = preview.show(previewValues());
     inspect(false, typing);
   }
   input.oninput = () => { values[key] = input.value; redraw(true); };

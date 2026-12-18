@@ -8,6 +8,17 @@
     const translator = {};
     const catalog = { title: 'Card', other: 'Unindexed', action: 'Start' };
     const t = key => translator.mark?.(key, catalog[key], {}) ?? catalog[key];
+    window.moves = [];
+    window.formEvents = [];
+    for (const type of ['pointermove', 'mousemove']) {
+      document.addEventListener(type, () => window.moves.push(type), true);
+    }
+    for (const type of ['input', 'change', 'submit']) {
+      document.addEventListener(type, event => {
+        window.formEvents.push(type);
+        event.preventDefault();
+      }, true);
+    }
     window.actions = [];
     for (const type of ['touchstart', 'touchmove', 'touchend', 'keydown', 'keyup']) {
       document.addEventListener(type, () => window.actions.push(type), true);
@@ -21,7 +32,9 @@
         document.querySelector('[name=other]').content = t('other');
         const button = document.createElement('button');
         button.textContent = t('action');
-        document.body.replaceChildren(button);
+        const form = document.createElement('form');
+        form.append(document.createElement('input'));
+        document.body.replaceChildren(button, form);
         return 'button, meta[property="og:title"]';
       },
     });

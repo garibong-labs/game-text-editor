@@ -21,7 +21,18 @@ try {
     assert.match(file.path, /^(src\/|LICENSE$|README.md$|package.json$)/);
   }
   await cp('examples/constellation', cwd, { recursive: true, filter: src => path.basename(src) !== 'node_modules' });
-  await appendFile(path.join(cwd, 'main.ts'), `
+  const main = path.join(cwd, 'main.ts');
+  const game = await readFile(main, 'utf8');
+  await writeFile(main, game
+    .replace('String(params[name])', `{
+      if (!Object.hasOwn(params, name)) throw Error('Unknown parameter ' + name);
+      return String(params[name]);
+    }`)
+    .replace("t('title')", "t(innerWidth <= 320 ? 'compact' : 'title')"));
+  for (const lang of ['ko', 'en']) {
+    await writeFile(path.join(cwd, lang + '.json'), JSON.stringify({ ...JSON.parse(await catalog(lang)), compact: 'Small' }));
+  }
+  await appendFile(main, `
     window.addEventListener('resize', () => {
       draw();
       document.body.dataset.width = String(innerWidth);
@@ -54,12 +65,34 @@ try {
   assert.equal(blocked.status(), 403);
   await page.goto(base);
   const preview = page.frameLocator('iframe');
-  await page.click('[data-scene=play]');
   const input = page.locator('#value');
+  await preview.locator('h1').click();
+  await input.fill('{count}');
+  await expect(page.locator('#warning')).toContainText('변수');
+  await expect(preview.locator('h1')).toHaveText(before.title);
+  await expect(page.locator('#restore')).toBeEnabled();
+  await page.check('#check');
+  await page.reload();
+  await expect(input).toHaveValue('{count}');
+  await expect(input).toBeEnabled();
+  await expect(page.locator('#warning')).toContainText('변수');
+  await page.click('#restore');
+  await expect(input).toHaveValue(before.title);
+  await page.click('[data-scene=play]');
   const seventh = preview.locator('#stars button').nth(6);
   await page.selectOption('#size', '320 × 568');
   await expect(preview.locator('body')).toHaveAttribute('data-width', '320');
   await expect(seventh).toHaveAttribute('data-game-text-editor-key', 'star');
+  await page.click('#byText');
+  await page.selectOption('#filter', 'unused');
+  await expect(page.locator('#list [data-key=title]')).toHaveCount(1);
+  await expect(page.locator('#list [data-key=compact]')).toHaveCount(0);
+  await page.click('#byScene');
+  await page.click('[data-scene=start]');
+  await preview.locator('h1').click();
+  await expect(input).toHaveValue(before.compact);
+  await expect(page.locator('#places button')).toHaveCount(1);
+  await page.click('[data-scene=play]');
   await seventh.click();
   await expect(input).toHaveValue(before.star);
   await input.fill('Star {number}');
@@ -143,7 +176,14 @@ try {
   await mobile.goto(base + '/body-renderer.html');
   await mobile.waitForFunction(() => window.preview);
   const action = mobile.locator('button');
+  const field = mobile.locator('form input');
+  await field.focus();
+  await mobile.keyboard.type('abc');
+  await mobile.keyboard.press('Enter');
+  await expect(field).toHaveValue('');
+  assert.deepEqual(await mobile.evaluate(() => window.formEvents), []);
   await action.hover();
+  assert.deepEqual(await mobile.evaluate(() => window.moves), []);
   await expect(mobile.locator('.copy-outline.hover')).toBeVisible();
   await action.tap();
   await mobile.keyboard.press('Space');
@@ -160,6 +200,14 @@ try {
   await action.tap();
   await mobile.keyboard.press('Space');
   assert.deepEqual(await mobile.evaluate(() => window.actions), ['touchstart', 'touchend', 'keydown', 'keyup']);
+  await field.focus();
+  await mobile.keyboard.type('abc');
+  await mobile.keyboard.press('Enter');
+  await expect(field).toHaveValue('abc');
+  assert.ok(await mobile.evaluate(() => window.formEvents.includes('submit')));
+  await mobile.mouse.move(300, 300);
+  await action.hover();
+  assert.ok(await mobile.evaluate(() => ['pointermove', 'mousemove'].every(type => window.moves.includes(type))));
   assert.deepEqual(errors, []);
   console.log('Installed package, CLI, scene editing, draft recovery, save and gameplay passed.');
 } finally {

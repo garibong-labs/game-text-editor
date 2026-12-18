@@ -150,9 +150,11 @@ export function connectPreview(adapter: Adapter) {
     selected.hidden = hover.hidden = true;
   }
   freeze(true);
-  const scenes = adapter.scenes.map(scene => ({
-    ...scene, keys: [...new Set(trace(adapter, scene.id, true).map(t => t.key))],
-  }));
+  const sceneKeys = (id: string) => [...new Set(trace(adapter, id, true).map(t => t.key))];
+  const scenes = adapter.scenes.map(scene => ({ ...scene, keys: sceneKeys(scene.id) }));
+  const viewport = () => window.innerWidth + 'x' + window.innerHeight;
+  let indexedSize = viewport();
+  let registeredScene: string | undefined;
   function attachOutlines() {
     // Some renderers replace all children of body on every draw.
     for (const box of [selected, hover]) if (!box.isConnected) document.body.append(box);
@@ -183,15 +185,18 @@ export function connectPreview(adapter: Adapter) {
     if (!playing) requestAnimationFrame(() => { if (!playing) bridge.resized(); });
   });
   window.addEventListener('scroll', refresh, true);
-  document.addEventListener('mousemove', e => { if (!playing) drawBox(hover, hit(e)); });
   document.addEventListener('mouseleave', () => { hover.hidden = true; });
-  for (const event of ['pointerdown', 'pointerup', 'click', 'keydown', 'keypress', 'keyup',
-    'touchstart', 'touchmove', 'touchend', 'touchcancel']) {
+  const cancel = new Set(['pointerdown', 'pointerup', 'click', 'beforeinput', 'submit', 'reset']);
+  for (const event of [...cancel, 'pointermove', 'mousemove', 'keydown', 'keypress', 'keyup',
+    'input', 'change', 'touchstart', 'touchmove', 'touchend', 'touchcancel']) {
     window.addEventListener(event, e => {
       if (playing) return;
       e.stopImmediatePropagation();
-      // Stop game listeners without cancelling the browser's touch or keyboard scrolling.
-      if (event === 'pointerdown' || event === 'pointerup' || event === 'click') e.preventDefault();
+      // Prevent native edits and implicit form submission, but keep Tab and page scrolling.
+      const controlKey = e instanceof KeyboardEvent && event === 'keydown' && e.key !== 'Tab'
+        && e.target instanceof Element && e.target.matches('input, textarea, select, button');
+      if (cancel.has(event) || controlKey) e.preventDefault();
+      if (event === 'mousemove' || event === 'pointermove') drawBox(hover, hit(e as MouseEvent));
       if (event === 'pointerdown') {
         const target = hit(e as PointerEvent);
         if (target) { current = target; bridge.pick(target.key); }
@@ -208,6 +213,13 @@ export function connectPreview(adapter: Adapter) {
       const prior = scene === undefined ? current : undefined;
       const sameField = (target: Target) => prior && target.key === prior.key && target.attribute === prior.attribute;
       const occurrence = prior ? targets.filter(sameField).indexOf(prior) : -1;
+      if (scene !== undefined) registeredScene = scene;
+      // Indexing changes the game state. Defer it during manual play until a scene is opened.
+      if (registeredScene !== undefined && indexedSize !== viewport()) {
+        for (const item of scenes) item.keys = sceneKeys(item.id);
+        indexedSize = viewport();
+        scene = registeredScene;
+      }
       targets = trace(adapter, scene);
       attachOutlines();
       current = occurrence >= 0 ? targets.filter(sameField)[occurrence] : undefined;
@@ -234,6 +246,7 @@ export function connectPreview(adapter: Adapter) {
       return false;
     },
     play() {
+      registeredScene = undefined;
       current = undefined;
       freeze(false);
       adapter.draw();

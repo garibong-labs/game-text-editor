@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import { createServer, transformWithEsbuild } from 'vite';
-import { chmod, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, constants, copyFile, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { randomUUID, createHash } from 'node:crypto';
 import { missingGlyphs, problem } from './validation.mjs';
 
@@ -78,12 +78,15 @@ export function catalogStore({ file, reference, fonts, prepare }) {
 // Finish validation and stage every output before replacing any project file.
 async function replaceFiles(outputs, checkRevision) {
   const suffix = '.' + randomUUID() + '.tmp';
-  const previous = new Map();
+  const cleanup = new Set();
+  const backup = path => path + suffix + '.bak';
   const written = [];
   try {
     for (const [path, { data }] of outputs) {
       const mode = (await stat(path)).mode & 0o777;
-      previous.set(path, await readFile(path));
+      await copyFile(path, backup(path), constants.COPYFILE_EXCL);
+      cleanup.add(backup(path));
+      cleanup.add(path + suffix);
       await writeFile(path + suffix, data, { flag: 'wx', mode: 0o600 });
       // Apply the original permissions explicitly, independent of the process umask.
       await chmod(path + suffix, mode);
@@ -98,10 +101,23 @@ async function replaceFiles(outputs, checkRevision) {
       written.push(path);
     }
   } catch (error) {
-    for (const path of written) await writeFile(path, previous.get(path));
+    // Restore by rename even when the replacement is read-only. If a restore
+    // fails, keep its backup for recovery and still try every other output.
+    const failures = [];
+    for (const path of written) {
+      const original = backup(path);
+      cleanup.delete(original);
+      try { await rename(original, path); }
+      catch (cause) { failures.push(cause); }
+    }
+    if (failures.length) {
+      throw new AggregateError([error, ...failures],
+        '일부 파일을 복구하지 못했습니다. 백업 파일을 확인하세요. ' + failures.map(e => e.path).join(', '));
+    }
     throw error;
   } finally {
-    await Promise.all([...outputs.keys()].map(path => rm(path + suffix, { force: true })));
+    // Cleanup errors must not mask the save result or the original failure.
+    await Promise.allSettled([...cleanup].map(path => rm(path, { force: true })));
   }
 }
 

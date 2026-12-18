@@ -150,3 +150,43 @@ test('abort a staged save if a link moves, even between catalogs with identical 
   assert.equal(await readFile(font, 'utf8'), 'old');
   assert.deepEqual((await readdir(root)).sort(), ['font', 'ko.json', 'one', 'two']);
 });
+
+test('a later rename failure rolls back read-only replacements and removes staged files', { skip: process.platform === 'win32' }, async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'editor-rollback-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const file = path.join(root, 'ko.json');
+  const font = path.join(root, 'font');
+  const missing = path.join(root, 'missing');
+  const last = path.join(root, 'last');
+  const original = '{"title":"a"}';
+  await writeFile(file, original, { mode: 0o444 });
+  for (const path of [font, missing, last]) await writeFile(path, 'old');
+  async function* removeStagedFont() {
+    const staged = (await readdir(root)).find(name => name.startsWith('missing.') && name.endsWith('.tmp'));
+    await rm(path.join(root, staged));
+    yield 'new';
+  }
+  const store = catalogStore({ file, reference: file,
+    fonts: () => ({ primary: 'a', fallback: '' }),
+    prepare: () => new Map([[font, 'new'], [missing, 'new'], [last, removeStagedFont()]]),
+  });
+  const { revision } = await store.read();
+  await assert.rejects(store.save({ revision, changes: { title: '가' } }), { code: 'ENOENT' });
+  assert.equal(await readFile(file, 'utf8'), original);
+  assert.equal((await stat(file)).mode & 0o777, 0o444);
+  for (const path of [font, missing, last]) assert.equal(await readFile(path, 'utf8'), 'old');
+  assert.deepEqual((await readdir(root)).sort(), ['font', 'ko.json', 'last', 'missing']);
+});
+
+test('font coverage checks only literal text across the catalog', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'editor-glyphs-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const file = path.join(root, 'ko.json');
+  await writeFile(file, '{"title":"밤","progress":"별 {count}"}');
+  const fonts = () => ({ primary: '밤별0123456789', fallback: '' });
+  assert.equal(missingGlyphs('별 {count}빛', fonts()), '빛');
+  const store = catalogStore({ file, reference: file, fonts, prepare: () => assert.fail('unnecessary font rebuild') });
+  const { revision } = await store.read();
+  const saved = await store.save({ revision, changes: { title: '밤밤' } });
+  assert.equal(saved.rebuilt, false);
+});
