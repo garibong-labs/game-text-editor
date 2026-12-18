@@ -1,0 +1,22 @@
+<!doctype html>
+<main><h1 data-i18n="game-title"></h1></main>
+<aside data-i18n="game-sidebar"></aside>
+<script type="module">
+  import { connectPreview } from 'game-text-editor/preview';
+
+  const translator = {};
+  const catalog = { first: 'One', second: 'Two' };
+  let key, last;
+  window.preview = connectPreview({
+    name: 'Cache test', id: 'cache', translator, catalog,
+    scenes: Object.keys(catalog).map(id => ({ id, group: 'Cache', label: id })),
+    freeze() {},
+    draw(scene) {
+      if (scene) key = scene;
+      const value = translator.mark?.(key, catalog[key], {}) ?? catalog[key];
+      if (last !== value) document.querySelector('h1').textContent = value;
+      last = value;
+      return 'main';
+    },
+  });
+</script>

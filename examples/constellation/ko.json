@@ -1,0 +1,14 @@
+{
+  "title": "별을 잇는 밤",
+  "region": "북쪽 하늘",
+  "intro": "흩어진 별을 이어 잠든 여우를 깨워 주세요.",
+  "start": "별자리 찾기",
+  "progress": "별 {count}개를 이었어요",
+  "instruction": "가장 작은 숫자부터 차례로 눌러 보세요.",
+  "tryAgain": "다음 별은 {next}번이에요.",
+  "done": "아기 여우가 깨어났어요!",
+  "discover": "오늘의 별자리",
+  "replay": "다시 그리기",
+  "star": "{number}번 별",
+  "goodnight": "이제 아기 여우가 밤하늘을 지켜 줄 거예요."
+}

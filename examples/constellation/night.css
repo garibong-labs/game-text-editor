@@ -1,0 +1,21 @@
+*{box-sizing:border-box}
+body{margin:0;color:#fff8de;background:linear-gradient(#111332 10%,#312f6a 53%,#70599a 84%,#fcaf9c);font:16px/1.5 system-ui,sans-serif;text-align:center;overflow:hidden}
+.sky,.moon,body::before,body::after{position:absolute;pointer-events:none}
+.sky{inset:0;background:radial-gradient(1.6px 1.6px at 22% 30%,#fff,transparent) 0 0/49px 74px,radial-gradient(2px 2px at 80% 24%,#ffdb97,transparent) 0 0/91px 85px,radial-gradient(1px 1px at center,#fff,transparent) 0 0/37px 53px}
+.moon{top:4%;right:13%;width:38px;height:38px;border-radius:50%;box-shadow:10px 6px #ffedb0;transform:rotate(28deg);filter:drop-shadow(0 0 14px #ffe99966)}
+body::before,body::after{content:"";inset:60% 0 0;background:#38305d;clip-path:polygon(0 0,25% 22%,50% 48%,75% 35%,100% 5%,100% 100%,0 100%)}
+body::after{inset:67% 0 0;background:#201f49;clip-path:polygon(0 45%,35% 57%,65% 39%,100% 12%,100% 100%,0 100%)}
+main{position:relative;z-index:1;height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:10vh 18px 7vh}
+small{color:#ffde97;letter-spacing:.17em;font-size:15px;font-weight:650}
+h1{margin:8px 0;font-size:clamp(24px,8.5vw,36px);letter-spacing:-.04em}
+section{width:min(100%,48vh);aspect-ratio:320/300;position:relative}
+svg{width:100%}
+#fox{opacity:0;transition:opacity .5s}
+#fox.awake{opacity:1}
+button{font:inherit;font-weight:750;cursor:pointer;border:none}
+#stars button{position:absolute;transform:translate(-50%,-50%);height:45px;width:45px;border-radius:50%;background:#383366;box-shadow:0 0 0 2px #cabdea,0 0 15px #ffffff50;color:white}
+#stars button.lit{background:#ffdc86;box-shadow:0 0 0 2px #fff1c5,0 0 25px #ffcd68;color:#342745}
+#stars button.spark{background:#fff8ce;clip-path:polygon(50% 0,62% 37%,100% 50%,62% 63%,50% 100%,37% 63%,0 50%,37% 37%);width:27px;height:27px}
+footer{min-height:126px}
+p{margin:0 auto 22px;max-width:275px;text-wrap:balance;word-break:keep-all}
+#action{padding:15px 32px;min-width:210px;border-radius:32px;background:#ffdf91;color:#302044;box-shadow:0 5px #cd895d;font-size:18px}

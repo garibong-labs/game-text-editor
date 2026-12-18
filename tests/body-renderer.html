@@ -1,0 +1,53 @@
+<!doctype html>
+<meta property="og:title">
+<meta name="other">
+<body>
+  <script type="module">
+    import { connectPreview } from 'game-text-editor/preview';
+
+    const translator = {};
+    const catalog = { title: 'Card', other: 'Unindexed', action: 'Start' };
+    const t = key => translator.mark?.(key, catalog[key], {}) ?? catalog[key];
+    window.moves = [];
+    window.formEvents = [];
+    window.focusEvents = [];
+    for (const type of ['focus', 'focusin', 'blur', 'focusout']) {
+      document.addEventListener(type, () => window.focusEvents.push(type), true);
+    }
+    for (const type of ['pointermove', 'mousemove', 'wheel',
+      'pointerover', 'pointerenter', 'pointerout', 'pointerleave',
+      'mouseover', 'mouseenter', 'mouseout', 'mouseleave']) {
+      document.addEventListener(type, () => window.moves.push(type), true);
+    }
+    for (const type of ['input', 'change', 'submit']) {
+      document.addEventListener(type, event => {
+        window.formEvents.push(type);
+        event.preventDefault();
+      }, true);
+    }
+    window.actions = [];
+    for (const type of ['touchstart', 'touchmove', 'touchend', 'keydown', 'keyup']) {
+      document.addEventListener(type, () => window.actions.push(type), true);
+    }
+    window.preview = connectPreview({
+      id: 'body', name: 'Body', translator, catalog,
+      scenes: [{ id: 'home', group: 'Game', label: 'Home' }],
+      freeze() {},
+      draw() {
+        document.querySelector('[property="og:title"]').content = t('title');
+        document.querySelector('[name=other]').content = t('other');
+        const button = document.createElement('button');
+        button.textContent = t('action');
+        const form = document.createElement('form');
+        form.append(document.createElement('input'));
+        document.body.replaceChildren(button, form);
+        return 'button, meta[property="og:title"]';
+      },
+    });
+    window.preview.show({}, 'home');
+    window.preview.pick = key => {
+      window.picked = key;
+      window.preview.highlight(key);
+    };
+  </script>
+</body>
